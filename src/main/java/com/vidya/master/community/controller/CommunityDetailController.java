@@ -6,12 +6,12 @@ import com.vidya.common.api.PagedApiResponse;
 import com.vidya.master.community.dto.CommissionLedgerResponse;
 import com.vidya.master.community.dto.CommunityPersonalDetailRequest;
 import com.vidya.master.community.dto.CommunityPersonalDetailResponse;
-import com.vidya.master.community.entity.CommunityAddress;
-import com.vidya.master.community.entity.CommunityBankDetail;
-import com.vidya.master.community.entity.CommunityCommission;
-import com.vidya.master.community.entity.CommunityLoginHistory;
-import com.vidya.master.community.entity.CommunityPayroll;
-import com.vidya.master.community.entity.CommunityProfessionalDetail;
+import com.vidya.master.community.dto.CommunityAddressResponse;
+import com.vidya.master.community.dto.CommunityBankAccountResponse;
+import com.vidya.master.community.dto.CommunityCommissionResponse;
+import com.vidya.master.community.dto.CommunityLoginHistoryResponse;
+import com.vidya.master.community.dto.CommunityPayrollResponse;
+import com.vidya.master.community.dto.CommunityProfessionalDetailResponse;
 import com.vidya.master.community.service.CommunityDetailService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -32,6 +32,9 @@ import java.util.UUID;
 /**
  * REST Controller for managing Community Detail tables.
  * Handles personal, professional, address, bank, payroll, commission, and login history.
+ *
+ * <p>Authorization is enforced by {@link CommunityDetailService} ({@code CommunityAccess} rules), not here.
+ * Login history is read-only over HTTP: logins are recorded by the server, never by API clients.
  */
 @RestController
 @RequestMapping("/api/v1/communities/{communityId}/details")
@@ -90,11 +93,11 @@ public class CommunityDetailController {
 
     @PostMapping("/professional")
     @Operation(summary = "Create professional details", description = "Create professional/business details for a community")
-    public ResponseEntity<ApiResponse<CommunityProfessionalDetail>> createProfessionalDetail(
+    public ResponseEntity<ApiResponse<CommunityProfessionalDetailResponse>> createProfessionalDetail(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId,
             @RequestBody Map<String, Object> request) {
-        CommunityProfessionalDetail response = communityDetailService.createProfessionalDetail(communityId, request);
+        CommunityProfessionalDetailResponse response = communityDetailService.createProfessionalDetail(communityId, request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(
@@ -106,10 +109,10 @@ public class CommunityDetailController {
 
     @GetMapping("/professional")
     @Operation(summary = "Get professional details", description = "Retrieve professional/business details for a community")
-    public ResponseEntity<ApiResponse<CommunityProfessionalDetail>> getProfessionalDetail(
+    public ResponseEntity<ApiResponse<CommunityProfessionalDetailResponse>> getProfessionalDetail(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId) {
-        CommunityProfessionalDetail response = communityDetailService.getProfessionalDetail(communityId);
+        CommunityProfessionalDetailResponse response = communityDetailService.getProfessionalDetail(communityId);
         return ResponseEntity.ok(ApiResponse.success(
                 "RESOURCE_FOUND",
                 "Professional details retrieved successfully",
@@ -121,11 +124,11 @@ public class CommunityDetailController {
 
     @PostMapping("/addresses")
     @Operation(summary = "Add address", description = "Add a new address for a community")
-    public ResponseEntity<ApiResponse<CommunityAddress>> addAddress(
+    public ResponseEntity<ApiResponse<CommunityAddressResponse>> addAddress(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId,
             @RequestBody Map<String, Object> request) {
-        CommunityAddress response = communityDetailService.addAddress(communityId, request);
+        CommunityAddressResponse response = communityDetailService.addAddress(communityId, request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(
@@ -137,10 +140,10 @@ public class CommunityDetailController {
 
     @GetMapping("/addresses")
     @Operation(summary = "Get addresses", description = "Retrieve all addresses for a community")
-    public ResponseEntity<ApiResponse<List<CommunityAddress>>> getAddresses(
+    public ResponseEntity<ApiResponse<List<CommunityAddressResponse>>> getAddresses(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId) {
-        List<CommunityAddress> response = communityDetailService.getAddresses(communityId);
+        List<CommunityAddressResponse> response = communityDetailService.getAddresses(communityId);
         return ResponseEntity.ok(ApiResponse.success(
                 "RESOURCE_FOUND",
                 "Addresses retrieved successfully",
@@ -152,11 +155,11 @@ public class CommunityDetailController {
 
     @PostMapping("/bank-details")
     @Operation(summary = "Add bank detail", description = "Add a new bank account for a community")
-    public ResponseEntity<ApiResponse<CommunityBankDetail>> addBankDetail(
+    public ResponseEntity<ApiResponse<CommunityBankAccountResponse>> addBankDetail(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId,
             @RequestBody Map<String, Object> request) {
-        CommunityBankDetail response = communityDetailService.addBankDetail(communityId, request);
+        CommunityBankAccountResponse response = communityDetailService.addBankDetail(communityId, request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(
@@ -168,10 +171,10 @@ public class CommunityDetailController {
 
     @GetMapping("/bank-details")
     @Operation(summary = "Get bank details", description = "Retrieve all bank accounts for a community")
-    public ResponseEntity<ApiResponse<List<CommunityBankDetail>>> getBankDetails(
+    public ResponseEntity<ApiResponse<List<CommunityBankAccountResponse>>> getBankDetails(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId) {
-        List<CommunityBankDetail> response = communityDetailService.getBankDetails(communityId);
+        List<CommunityBankAccountResponse> response = communityDetailService.getBankDetails(communityId);
         return ResponseEntity.ok(ApiResponse.success(
                 "RESOURCE_FOUND",
                 "Bank details retrieved successfully",
@@ -183,11 +186,11 @@ public class CommunityDetailController {
 
     @PostMapping("/payroll")
     @Operation(summary = "Create payroll", description = "Create payroll configuration for a community")
-    public ResponseEntity<ApiResponse<CommunityPayroll>> createPayroll(
+    public ResponseEntity<ApiResponse<CommunityPayrollResponse>> createPayroll(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId,
             @RequestBody Map<String, Object> request) {
-        CommunityPayroll response = communityDetailService.createPayroll(communityId, request);
+        CommunityPayrollResponse response = communityDetailService.createPayroll(communityId, request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(
@@ -199,10 +202,10 @@ public class CommunityDetailController {
 
     @GetMapping("/payroll")
     @Operation(summary = "Get payrolls", description = "Retrieve all payroll configurations for a community")
-    public ResponseEntity<ApiResponse<List<CommunityPayroll>>> getPayrolls(
+    public ResponseEntity<ApiResponse<List<CommunityPayrollResponse>>> getPayrolls(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId) {
-        List<CommunityPayroll> response = communityDetailService.getPayrolls(communityId);
+        List<CommunityPayrollResponse> response = communityDetailService.getPayrolls(communityId);
         return ResponseEntity.ok(ApiResponse.success(
                 "RESOURCE_FOUND",
                 "Payrolls retrieved successfully",
@@ -214,11 +217,11 @@ public class CommunityDetailController {
 
     @PostMapping("/commissions")
     @Operation(summary = "Create commission", description = "Create commission structure for a community")
-    public ResponseEntity<ApiResponse<CommunityCommission>> createCommission(
+    public ResponseEntity<ApiResponse<CommunityCommissionResponse>> createCommission(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId,
             @RequestBody Map<String, Object> request) {
-        CommunityCommission response = communityDetailService.createCommission(communityId, request);
+        CommunityCommissionResponse response = communityDetailService.createCommission(communityId, request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(
@@ -230,10 +233,10 @@ public class CommunityDetailController {
 
     @GetMapping("/commissions")
     @Operation(summary = "Get commissions", description = "Retrieve all commission structures for a community")
-    public ResponseEntity<ApiResponse<List<CommunityCommission>>> getCommissions(
+    public ResponseEntity<ApiResponse<List<CommunityCommissionResponse>>> getCommissions(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId) {
-        List<CommunityCommission> response = communityDetailService.getCommissions(communityId);
+        List<CommunityCommissionResponse> response = communityDetailService.getCommissions(communityId);
         return ResponseEntity.ok(ApiResponse.success(
                 "RESOURCE_FOUND",
                 "Commissions retrieved successfully",
@@ -243,40 +246,12 @@ public class CommunityDetailController {
 
     // ==================== Login History ====================
 
-    @PostMapping("/login-history")
-    @Operation(summary = "Record login", description = "Record a login event for a community member")
-    public ResponseEntity<ApiResponse<CommunityLoginHistory>> recordLogin(
-            @Parameter(description = "Community ID")
-            @PathVariable UUID communityId,
-            @RequestParam UUID platformUserId,
-            @RequestBody Map<String, Object> metadata) {
-        CommunityLoginHistory response = communityDetailService.recordLogin(communityId, platformUserId, metadata);
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(ApiResponse.success(
-                        "RESOURCE_CREATED",
-                        "Login recorded successfully",
-                        response
-                ));
-    }
-
-    @PostMapping("/login-history/logout")
-    @Operation(summary = "Record logout", description = "Record a logout event for a community member")
-    public ResponseEntity<Void> recordLogout(
-            @Parameter(description = "Community ID")
-            @PathVariable UUID communityId,
-            @RequestParam UUID platformUserId,
-            @RequestParam String sessionId) {
-        communityDetailService.recordLogout(communityId, platformUserId, sessionId);
-        return ResponseEntity.noContent().build();
-    }
-
     @GetMapping("/login-history")
     @Operation(summary = "Get login history", description = "Retrieve login history for a community")
-    public ResponseEntity<ApiResponse<List<CommunityLoginHistory>>> getLoginHistory(
+    public ResponseEntity<ApiResponse<List<CommunityLoginHistoryResponse>>> getLoginHistory(
             @Parameter(description = "Community ID")
             @PathVariable UUID communityId) {
-        List<CommunityLoginHistory> response = communityDetailService.getLoginHistory(communityId);
+        List<CommunityLoginHistoryResponse> response = communityDetailService.getLoginHistory(communityId);
         return ResponseEntity.ok(ApiResponse.success(
                 "RESOURCE_FOUND",
                 "Login history retrieved successfully",

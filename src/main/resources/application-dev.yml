@@ -24,8 +24,24 @@ vidya:
         max-lifetime: 1800000
         auto-commit: false
 
+  # DEV ONLY: master migrations + the dev seed (school logins, tenant rows).
+  # db/seed/dev is never on the prod/staging path. Don't run the prod profile against a DB seeded by dev.
+  flyway:
+    master:
+      locations: classpath:db/migration/master,classpath:db/seed/dev
+
+  # DEV ONLY: create the tenant database for every ACTIVE school at startup (DevTenantAutoProvisioner).
+  dev:
+    tenant-auto-provision:
+      enabled: ${VIDYA_DEV_TENANT_AUTO_PROVISION:true}
+
   # Tenant DataSource pool defaults (applied per-tenant DataSource)
   tenant:
+    # DEV ONLY fallback for tenant DB credential refs (EnvironmentCredentialResolver).
+    # Real env vars TENANT_DB_USER / TENANT_DB_PASS take priority. Never define this in prod.
+    dev-credentials:
+      TENANT_DB_USER: vidya_tenant_dev
+      TENANT_DB_PASS: vidya_tenant_dev_pw
     datasource:
       hikari:
         pool-name-prefix: vidya-tenant-dev-

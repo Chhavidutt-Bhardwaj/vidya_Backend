@@ -49,7 +49,9 @@ public class MasterFlywayConfig {
 
         Flyway flyway = Flyway.configure()
                 .dataSource(masterDataSource)
-                .locations(locations)
+                // Comma-separated list (dev adds classpath:db/seed/dev); Flyway takes one location per argument.
+                .locations(java.util.Arrays.stream(locations.split(","))
+                        .map(String::trim).filter(s -> !s.isEmpty()).toArray(String[]::new))
                 .table("flyway_schema_history")           // default; explicit for clarity
                 .baselineOnMigrate(false)
                 .outOfOrder(false)

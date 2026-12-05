@@ -2,6 +2,7 @@ package com.vidya.tenant.datasource;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Component;
 
 /**
@@ -24,11 +25,24 @@ import org.springframework.stereotype.Component;
  * <p><strong>Future:</strong> Replace with a Vault or Secrets Manager
  * implementation by implementing {@link CredentialResolver} and registering
  * the new bean as {@code @Primary}.
+ *
+ * <p><strong>Local development fallback:</strong> when the environment variable is not set, the key is
+ * looked up under {@value #CONFIG_FALLBACK_PREFIX} in the Spring configuration. Only
+ * {@code application-dev.yml} defines that prefix; a real environment variable always wins.
  */
 @Component
 public class EnvironmentCredentialResolver implements CredentialResolver {
 
     private static final Logger log = LoggerFactory.getLogger(EnvironmentCredentialResolver.class);
+
+    /** Namespaced so a reference key can never resolve to an unrelated property (e.g. another secret). */
+    static final String CONFIG_FALLBACK_PREFIX = "vidya.tenant.dev-credentials.";
+
+    private final Environment environment;
+
+    public EnvironmentCredentialResolver(Environment environment) {
+        this.environment = environment;
+    }
 
     @Override
     public String resolve(String referenceKey) {
@@ -37,6 +51,9 @@ public class EnvironmentCredentialResolver implements CredentialResolver {
         }
 
         String value = System.getenv(referenceKey);
+        if (value == null || value.isBlank()) {
+            value = environment.getProperty(CONFIG_FALLBACK_PREFIX + referenceKey);
+        }
 
         if (value == null || value.isBlank()) {
             // Log the missing key name (safe) — NEVER log the value
