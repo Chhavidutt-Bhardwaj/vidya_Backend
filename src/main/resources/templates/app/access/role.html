@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Role page (/app/access/roles/{code}). ${r}: AccessManagementViews.RoleDetail. Controls appear only when
+  the role may be changed by the viewer (r.restriction == null); every change is confirmed and checked again
+  on the server. Critical permissions of system roles (r.protectedCodes) can be removed only by a super user.
+-->
+<main class="vd-content vd-access">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad vd-school-head" aria-label="Role summary">
+        <div class="vd-school-head-main">
+            <code class="vd-code" th:text="${r.code}">CODE</code>
+            <span class="vd-pill vd-tone-primary" th:text="${av.scope(r.scope)}" data-field="scope">Platform</span>
+            <span class="vd-pill" th:classappend="${r.active} ? 'vd-tone-success' : 'vd-tone-neutral'" th:text="${r.active} ? 'Active' : 'Inactive'" data-field="status">Active</span>
+            <span class="vd-pill vd-tone-neutral" th:if="${r.system}" data-field="system">System role</span>
+            <span class="vd-pill vd-tone-primary" th:if="${r.superUser}" data-field="super-user">All permissions</span>
+        </div>
+        <div class="vd-school-actions" th:if="${r.manageable()}">
+            <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#vd-role-edit" data-action="EDIT_ROLE">Edit details</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" th:if="${r.canDeactivate}" data-bs-toggle="modal" data-bs-target="#vd-role-off" data-action="DEACTIVATE_ROLE">Deactivate</button>
+            <button type="button" class="btn btn-sm btn-primary" th:if="${!r.active}" data-bs-toggle="modal" data-bs-target="#vd-role-on" data-action="ACTIVATE_ROLE">Activate</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" th:if="${r.deletable}" data-bs-toggle="modal" data-bs-target="#vd-role-delete" data-action="DELETE_ROLE">Delete</button>
+        </div>
+        <p class="vd-cell-sub mb-0 w-100" th:if="${r.description != null}" th:text="${r.description}">Description</p>
+        <p class="vd-cell-sub mb-0 w-100" th:if="${r.restriction != null}" data-field="restriction" th:text="${r.restriction}">Restriction</p>
+        <p class="vd-cell-sub mb-0 w-100" th:if="${r.manageable() and r.system and !r.canDeactivate and r.active}">
+            System roles can be deactivated only by a super user.</p>
+    </section>
+
+    <div class="row g-3">
+        <section class="col-12 col-xl-8" aria-labelledby="vd-role-perms">
+            <div class="vd-card vd-card-pad h-100">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-role-perms" th:text="${r.superUser} ? 'Permissions: all' : 'Permissions (' + ${r.permissionCount} + ')'">Permissions</h2>
+                    <button type="button" class="btn btn-primary btn-sm ms-auto" th:if="${r.manageable() and !r.addable.isEmpty()}"
+                            data-bs-toggle="modal" data-bs-target="#vd-role-add" data-action="ADD_PERMISSIONS">Add permissions</button>
+                </div>
+                <p class="vd-cell-sub" th:if="${r.superUser}">This role grants every active permission, including ones added later.</p>
+                <th:block th:if="${!r.superUser and r.permissions.isEmpty()}">
+                    <div th:replace="~{fragments/states :: empty('This role has no permissions yet.')}"></div>
+                </th:block>
+                <div th:each="g : ${r.permissions}" class="vd-perm-group" th:data-module="${g.module}">
+                    <h3 class="vd-perm-group-title" th:text="${av.module(g.module)}">Module</h3>
+                    <ul class="vd-perm-rows">
+                        <li th:each="p : ${g.permissions}" th:data-permission="${p.code}">
+                            <div class="vd-perm-main">
+                                <code th:text="${p.code}">CODE</code>
+                                <span class="vd-pill vd-tone-warning ms-1" th:if="${p.critical}">Critical</span>
+                                <span class="vd-pill vd-tone-neutral ms-1" th:if="${!p.active}">Inactive</span>
+                                <div class="vd-cell-sub" th:text="${p.name}">Name</div>
+                            </div>
+                            <th:block th:if="${r.manageable()}">
+                                <span class="vd-cell-sub" th:if="${r.protectedCodes.contains(p.code)}" title="Only a super user can remove this from a system role">Protected</span>
+                                <th:block th:unless="${r.protectedCodes.contains(p.code)}">
+                                    <button type="button" class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                            th:attr="data-bs-target='#vd-rm-' + ${p.id}" data-action="REMOVE_PERMISSION">Remove</button>
+                                    <div class="modal fade" tabindex="-1" th:id="'vd-rm-' + ${p.id}" aria-hidden="true" th:attr="aria-labelledby='vd-rm-t-' + ${p.id}">
+                                        <div class="modal-dialog modal-dialog-centered">
+                                            <form class="modal-content" method="post" th:action="@{/app/access/roles/{c}/permissions/{p}/remove(c=${r.code},p=${p.id})}">
+                                                <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-rm-t-' + ${p.id}">Remove permission?</h2>
+                                                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                                <div class="modal-body"><p class="mb-0" th:text="'Every holder of ' + ${r.name} + ' loses ' + ${p.code} + ' at once, unless another role or override gives it to them.'">Text</p></div>
+                                                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                                    <button type="submit" class="btn btn-danger" data-loading-text="Removing">Remove permission</button></div>
+                                            </form>
+                                        </div>
+                                    </div>
+                                </th:block>
+                            </th:block>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+
+        <section class="col-12 col-xl-4" aria-labelledby="vd-role-info">
+            <div class="vd-card vd-card-pad">
+                <h2 class="vd-card-title mb-3" id="vd-role-info">Details</h2>
+                <dl class="vd-dl">
+                    <div><dt>Holders</dt><dd th:text="${r.holderCount}" data-field="holders">0</dd></div>
+                    <div><dt>Created</dt><dd th:text="${vh.dateTime(r.createdAt)}">—</dd></div>
+                    <div><dt>Last changed</dt><dd th:text="${vh.dateTime(r.updatedAt)} + (${r.updatedByName != null} ? ' by ' + ${r.updatedByName} : '')">—</dd></div>
+                </dl>
+            </div>
+            <div class="vd-card vd-card-pad mt-3" aria-labelledby="vd-role-history">
+                <h2 class="vd-card-title mb-2" id="vd-role-history">History</h2>
+                <th:block th:if="${r.history.isEmpty()}"><div th:replace="~{fragments/states :: empty('No changes recorded through Access Management yet.')}"></div></th:block>
+                <ul class="vd-activity" th:unless="${r.history.isEmpty()}" data-section="role-history">
+                    <li th:each="e : ${r.history}">
+                        <span class="vd-activity-dot" aria-hidden="true"></span>
+                        <div class="vd-activity-body">
+                            <div><span class="vd-cell-title" th:text="${av.auditAction(e.action)}">Changed</span>
+                                <span class="vd-cell-sub" th:text="'· ' + ${e.actorName}">· Actor</span></div>
+                            <div class="vd-cell-sub" th:each="d : ${e.details}" th:text="${av.auditKey(d.key)} + ': ' + ${av.auditValue(d.key, d.value)}">k: v</div>
+                        </div>
+                        <time class="vd-activity-time" th:datetime="${e.at}" th:text="${vh.dateTime(e.at)}">When</time>
+                    </li>
+                </ul>
+            </div>
+        </section>
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-role-holders">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-role-holders">Platform and community holders</h2>
+            <span class="vd-card-meta" th:if="${holders != null}" th:text="${holders.totalElements} + ' account(s)'">0</span>
+        </div>
+        <p class="vd-cell-sub" th:if="${holders == null}">This is a school role. Its holders are school accounts and are managed in each school.</p>
+        <th:block th:if="${holders != null and holders.content.isEmpty()}"><div th:replace="~{fragments/states :: empty('No platform or community account holds this role.')}"></div></th:block>
+        <div class="table-responsive" th:if="${holders != null and !holders.content.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-role-holders">
+                <thead><tr><th scope="col">Account</th><th scope="col">Account type</th><th scope="col">Holds it as</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                <tr th:each="h : ${holders.content}" th:data-holder="${h.userCode}">
+                    <td><a class="vd-cell-title" th:href="@{/app/access/users/{c}(c=${h.userCode})}" th:text="${h.fullName}">Name</a>
+                        <div class="vd-cell-sub" th:text="${h.email}">mail</div></td>
+                    <td th:text="${uv.accountType(h.accountType)}">Type</td>
+                    <td th:text="${h.viaAccountType} ? 'Account type' : 'Assigned role'">Assigned</td>
+                    <td><span class="vd-pill" th:classappend="'vd-tone-' + ${uv.tone(h.status)}" th:text="${uv.status(h.status)}">Active</span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <nav class="vd-pager" aria-label="Holder pages" th:if="${holders != null and holders.totalPages > 1}">
+            <span class="vd-card-meta" th:text="'Page ' + ${holders.number + 1} + ' of ' + ${holders.totalPages}">Page</span>
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item" th:classappend="${holders.first} ? 'disabled'">
+                    <a class="page-link" th:if="${!holders.first}" th:href="@{${holdersBase}(page=${holders.number - 1})}" rel="prev">Previous</a>
+                    <span class="page-link" th:if="${holders.first}">Previous</span></li>
+                <li class="page-item" th:classappend="${holders.last} ? 'disabled'">
+                    <a class="page-link" th:if="${!holders.last}" th:href="@{${holdersBase}(page=${holders.number + 1})}" rel="next">Next</a>
+                    <span class="page-link" th:if="${holders.last}">Next</span></li>
+            </ul>
+        </nav>
+    </section>
+
+    <!-- ============================ Dialogs ============================ -->
+    <th:block th:if="${r.manageable()}">
+        <div class="modal fade" tabindex="-1" id="vd-role-edit" aria-labelledby="vd-role-edit-t" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <form class="modal-content" method="post" th:action="@{/app/access/roles/{c}/edit(c=${r.code})}" novalidate data-vd-validate>
+                    <input type="hidden" name="version" th:value="${r.version}">
+                    <div class="modal-header"><h2 class="modal-title fs-5" id="vd-role-edit-t">Edit role details</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body">
+                        <label class="form-label" for="vd-role-name">Name (required)</label>
+                        <input class="form-control" id="vd-role-name" name="name" maxlength="100" required th:value="${r.name}">
+                        <div class="invalid-feedback">Enter a name.</div>
+                        <label class="form-label mt-3" for="vd-role-desc">Description</label>
+                        <textarea class="form-control" id="vd-role-desc" name="description" rows="3" maxlength="500" th:text="${r.description}"></textarea>
+                        <div class="form-text">The code and scope cannot be changed.</div>
+                    </div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" data-loading-text="Saving">Save</button></div>
+                </form>
+            </div>
+        </div>
+        <div class="modal fade" tabindex="-1" id="vd-role-off" aria-labelledby="vd-role-off-t" aria-hidden="true" th:if="${r.canDeactivate}">
+            <div class="modal-dialog modal-dialog-centered">
+                <form class="modal-content" method="post" th:action="@{/app/access/roles/{c}/status(c=${r.code})}">
+                    <input type="hidden" name="active" value="false"><input type="hidden" name="version" th:value="${r.version}">
+                    <div class="modal-header"><h2 class="modal-title fs-5" id="vd-role-off-t">Deactivate role?</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body"><p class="mb-0" th:text="'All ' + ${r.holderCount} + ' holder(s) lose the permissions of ' + ${r.name} + ' at once. Assignments are kept and apply again if the role is reactivated.'">Text</p></div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-danger" data-loading-text="Deactivating">Deactivate</button></div>
+                </form>
+            </div>
+        </div>
+        <div class="modal fade" tabindex="-1" id="vd-role-on" aria-labelledby="vd-role-on-t" aria-hidden="true" th:if="${!r.active}">
+            <div class="modal-dialog modal-dialog-centered">
+                <form class="modal-content" method="post" th:action="@{/app/access/roles/{c}/status(c=${r.code})}">
+                    <input type="hidden" name="active" value="true"><input type="hidden" name="version" th:value="${r.version}">
+                    <div class="modal-header"><h2 class="modal-title fs-5" id="vd-role-on-t">Activate role?</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body"><p class="mb-0">Its holders get its permissions again at once.</p></div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" data-loading-text="Activating">Activate</button></div>
+                </form>
+            </div>
+        </div>
+        <div class="modal fade" tabindex="-1" id="vd-role-delete" aria-labelledby="vd-role-delete-t" aria-hidden="true" th:if="${r.deletable}">
+            <div class="modal-dialog modal-dialog-centered">
+                <form class="modal-content" method="post" th:action="@{/app/access/roles/{c}/delete(c=${r.code})}">
+                    <div class="modal-header"><h2 class="modal-title fs-5" id="vd-role-delete-t">Delete role?</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body"><p class="mb-0" th:text="${r.name} + ' and all its assignments are removed permanently. This cannot be undone.'">Text</p></div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-danger" data-loading-text="Deleting">Delete role</button></div>
+                </form>
+            </div>
+        </div>
+        <div class="modal fade" tabindex="-1" id="vd-role-add" aria-labelledby="vd-role-add-t" aria-hidden="true" th:unless="${r.addable.isEmpty()}">
+            <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-lg">
+                <form class="modal-content" method="post" th:action="@{/app/access/roles/{c}/permissions(c=${r.code})}">
+                    <div class="modal-header"><h2 class="modal-title fs-5" id="vd-role-add-t">Add permissions</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body">
+                        <p class="vd-cell-sub">Only permissions that fit this role's scope and that you hold yourself are listed. Holders get them at once.</p>
+                        <fieldset th:each="g : ${r.addable}" class="vd-perm-group">
+                            <legend class="vd-perm-group-title" th:text="${av.module(g.module)}">Module</legend>
+                            <div class="form-check" th:each="p : ${g.permissions}">
+                                <input class="form-check-input" type="checkbox" name="permissionId" th:value="${p.id}" th:id="'vd-add-' + ${p.id}">
+                                <label class="form-check-label" th:for="'vd-add-' + ${p.id}"><code th:text="${p.code}">CODE</code>
+                                    <span class="vd-cell-sub" th:text="'· ' + ${p.name}">Name</span></label>
+                            </div>
+                        </fieldset>
+                    </div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" data-loading-text="Adding">Add selected</button></div>
+                </form>
+            </div>
+        </div>
+    </th:block>
+</main>
+</body>
+</html>

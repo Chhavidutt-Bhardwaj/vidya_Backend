@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Account access (/app/access/users/{code}). ${u}: AccessManagementViews.UserAccess. Change controls appear
+  only when u.restriction is null (not own account, not deleted, not more authority than the viewer can grant);
+  the server checks every rule again. Role and override changes apply from the account's next request.
+-->
+<main class="vd-content vd-access">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad vd-school-head" aria-label="Account summary">
+        <div class="vd-school-head-main">
+            <code class="vd-code" th:text="${u.user.userCode}">CODE</code>
+            <span class="vd-pill vd-tone-primary" th:text="${uv.accountType(u.user.accountType)}" data-field="account-type">Type</span>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${uv.tone(u.user.status)}" th:text="${uv.status(u.user.status)}" data-field="status">Active</span>
+            <span class="vd-pill vd-tone-danger" th:if="${u.user.locked}">Locked</span>
+            <span class="vd-cell-sub" th:text="${u.user.email}">mail</span>
+        </div>
+        <div class="vd-school-actions">
+            <a class="btn btn-sm btn-outline-secondary" th:href="@{/app/access/users/{c}/effective(c=${u.user.userCode})}" data-action="effective">Effective access</a>
+            <a class="btn btn-sm btn-outline-secondary" th:href="@{/app/users/{c}(c=${u.user.userCode})}">Account details</a>
+        </div>
+        <p class="vd-cell-sub mb-0 w-100" th:if="${u.restriction != null}" data-field="restriction" th:text="${u.restriction}">Restriction</p>
+    </section>
+
+    <div class="row g-3">
+        <section class="col-12 col-xl-6" aria-labelledby="vd-u-roles">
+            <div class="vd-card vd-card-pad h-100">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-u-roles">Roles</h2>
+                    <button type="button" class="btn btn-primary btn-sm ms-auto" th:if="${u.manageable() and !u.assignable.isEmpty()}"
+                            data-bs-toggle="modal" data-bs-target="#vd-assign" data-action="ASSIGN_ROLE">Assign role</button>
+                </div>
+                <ul class="vd-perm-rows">
+                    <li data-role-source="account-type">
+                        <div class="vd-perm-main">
+                            <span class="vd-cell-title" th:text="${uv.accountType(u.user.accountType)}">Type</span>
+                            <div class="vd-cell-sub">From the account type. Changed in User Management.</div>
+                        </div>
+                    </li>
+                    <!-- The account type is shown above; only real assignments (with an id) are listed and revocable. -->
+                    <li th:each="a : ${u.roles}" th:if="${a.assignmentId != null}" th:data-assignment="${a.roleCode}">
+                        <div class="vd-perm-main">
+                            <a class="vd-cell-title" th:if="${a.roleSchoolId == null}" th:href="@{/app/access/roles/{c}(c=${a.roleCode})}" th:text="${a.roleName}">Role</a>
+                            <span class="vd-cell-title" th:if="${a.roleSchoolId != null}" th:text="${a.roleName}">Role</span>
+                            <span class="vd-pill ms-1" th:classappend="${a.effective} ? 'vd-tone-success' : 'vd-tone-neutral'"
+                                  th:text="${a.effective} ? 'In effect' : (${a.active} ? 'Not in effect' : 'Revoked')">In effect</span>
+                            <div class="vd-cell-sub">
+                                <code th:text="${a.roleCode}">CODE</code>
+                                <span th:if="${a.validUntil != null}" th:text="' · until ' + ${vh.dateTime(a.validUntil)}">until</span>
+                                <span th:if="${a.assignedBy != null}" th:text="' · by ' + ${u.assignedByNames.get(a.assignedBy)}">by</span>
+                                <span th:if="${a.assignedAt != null}" th:text="' · ' + ${vh.dateTime(a.assignedAt)}">when</span>
+                            </div>
+                            <div class="vd-cell-sub" th:if="${a.notes != null}" th:text="${a.notes}">notes</div>
+                        </div>
+                        <th:block th:if="${u.manageable() and a.active}">
+                            <button type="button" class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                    th:attr="data-bs-target='#vd-rv-' + ${a.assignmentId}" data-action="REVOKE_ROLE">Revoke</button>
+                            <div class="modal fade" tabindex="-1" th:id="'vd-rv-' + ${a.assignmentId}" aria-hidden="true" th:attr="aria-labelledby='vd-rv-t-' + ${a.assignmentId}">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <form class="modal-content" method="post" th:action="@{/app/access/users/{c}/roles/{a}/revoke(c=${u.user.userCode},a=${a.assignmentId})}">
+                                        <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-rv-t-' + ${a.assignmentId}">Revoke role?</h2>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                        <div class="modal-body"><p class="mb-0" th:text="${u.user.fullName} + ' loses ' + ${a.roleName} + ' from their next request.'">Text</p></div>
+                                        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                            <button type="submit" class="btn btn-danger" data-loading-text="Revoking">Revoke role</button></div>
+                                    </form>
+                                </div>
+                            </div>
+                        </th:block>
+                    </li>
+                </ul>
+            </div>
+        </section>
+
+        <section class="col-12 col-xl-6" aria-labelledby="vd-u-ovr">
+            <div class="vd-card vd-card-pad h-100">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-u-ovr">Permission overrides</h2>
+                    <button type="button" class="btn btn-primary btn-sm ms-auto" th:if="${u.manageable() and !u.overridable.isEmpty()}"
+                            data-bs-toggle="modal" data-bs-target="#vd-override" data-action="SET_OVERRIDE">Add override</button>
+                </div>
+                <th:block th:if="${u.overrides.isEmpty()}"><div th:replace="~{fragments/states :: empty('No overrides. Access comes from roles only.')}"></div></th:block>
+                <ul class="vd-perm-rows" th:unless="${u.overrides.isEmpty()}">
+                    <li th:each="o : ${u.overrides}" th:data-override="${o.permissionCode}">
+                        <div class="vd-perm-main">
+                            <code th:text="${o.permissionCode}">CODE</code>
+                            <span class="vd-pill ms-1" th:classappend="'vd-tone-' + ${av.effectTone(o.effect)}" th:text="${av.effect(o.effect)}">Grant</span>
+                            <span class="vd-pill vd-tone-neutral ms-1" th:unless="${o.effective}">Expired</span>
+                            <div class="vd-cell-sub" th:text="${o.reason}">Reason</div>
+                            <div class="vd-cell-sub">
+                                <span th:text="${vh.dateTime(o.createdAt)}">when</span>
+                                <span th:if="${o.createdByName != null}" th:text="' · by ' + ${o.createdByName}">by</span>
+                                <span th:text="${o.validUntil == null} ? ' · no end date' : ' · until ' + ${vh.dateTime(o.validUntil)}">until</span>
+                            </div>
+                        </div>
+                        <th:block th:if="${u.manageable()}">
+                            <button type="button" class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                    th:attr="data-bs-target='#vd-ro-' + ${o.id}" data-action="REMOVE_OVERRIDE">Remove</button>
+                            <div class="modal fade" tabindex="-1" th:id="'vd-ro-' + ${o.id}" aria-hidden="true" th:attr="aria-labelledby='vd-ro-t-' + ${o.id}">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <form class="modal-content" method="post" th:action="@{/app/access/users/{c}/overrides/{o}/remove(c=${u.user.userCode},o=${o.id})}">
+                                        <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-ro-t-' + ${o.id}">Remove override?</h2>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                        <div class="modal-body"><p class="mb-0" th:text="'Access to ' + ${o.permissionCode} + ' then comes from roles only.'">Text</p></div>
+                                        <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                            <button type="submit" class="btn btn-danger" data-loading-text="Removing">Remove override</button></div>
+                                    </form>
+                                </div>
+                            </div>
+                        </th:block>
+                    </li>
+                </ul>
+            </div>
+        </section>
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-u-history">
+        <h2 class="vd-card-title mb-2" id="vd-u-history">Access history</h2>
+        <th:block th:if="${u.history.isEmpty()}"><div th:replace="~{fragments/states :: empty('No changes recorded yet.')}"></div></th:block>
+        <ul class="vd-activity" th:unless="${u.history.isEmpty()}" data-section="user-history">
+            <li th:each="e : ${u.history}">
+                <span class="vd-activity-dot" aria-hidden="true"></span>
+                <div class="vd-activity-body">
+                    <div><span class="vd-cell-title" th:text="${av.auditAction(e.action)}">Changed</span>
+                        <span class="vd-cell-sub" th:text="'· ' + ${e.actorName}">· Actor</span></div>
+                    <div class="vd-cell-sub" th:each="d : ${e.details}" th:text="${av.auditKey(d.key)} + ': ' + ${av.auditValue(d.key, d.value)}">k: v</div>
+                </div>
+                <time class="vd-activity-time" th:datetime="${e.at}" th:text="${vh.dateTime(e.at)}">When</time>
+            </li>
+        </ul>
+    </section>
+
+    <th:block th:if="${u.manageable()}">
+        <div class="modal fade" tabindex="-1" id="vd-assign" aria-labelledby="vd-assign-t" aria-hidden="true" th:unless="${u.assignable.isEmpty()}">
+            <div class="modal-dialog modal-dialog-centered">
+                <form class="modal-content" method="post" th:action="@{/app/access/users/{c}/roles(c=${u.user.userCode})}" novalidate data-vd-validate>
+                    <div class="modal-header"><h2 class="modal-title fs-5" id="vd-assign-t">Assign role</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body">
+                        <label class="form-label" for="vd-assign-role">Role (required)</label>
+                        <select class="form-select" id="vd-assign-role" name="roleId" required>
+                            <option value="">Choose a role</option>
+                            <option th:each="r : ${u.assignable}" th:value="${r.id}" th:text="${r.name} + ' (' + ${r.code} + ')'">Role</option>
+                        </select>
+                        <div class="invalid-feedback">Choose a role.</div>
+                        <div class="form-text">Only roles that fit this account and whose permissions you hold are listed.</div>
+                        <label class="form-label mt-3" for="vd-assign-until">Valid until (optional)</label>
+                        <input class="form-control" type="date" id="vd-assign-until" name="validUntil" th:min="${today}">
+                        <div class="form-text">The role ends after this day. Leave empty for no end date.</div>
+                        <label class="form-label mt-3" for="vd-assign-notes">Notes</label>
+                        <textarea class="form-control" id="vd-assign-notes" name="notes" rows="2" maxlength="500"></textarea>
+                    </div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" data-loading-text="Assigning">Assign role</button></div>
+                </form>
+            </div>
+        </div>
+        <div class="modal fade" tabindex="-1" id="vd-override" aria-labelledby="vd-override-t" aria-hidden="true" th:unless="${u.overridable.isEmpty()}">
+            <div class="modal-dialog modal-dialog-centered">
+                <form class="modal-content" method="post" th:action="@{/app/access/users/{c}/overrides(c=${u.user.userCode})}" novalidate data-vd-validate>
+                    <div class="modal-header"><h2 class="modal-title fs-5" id="vd-override-t">Add permission override</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body">
+                        <label class="form-label" for="vd-ov-perm">Permission (required)</label>
+                        <select class="form-select" id="vd-ov-perm" name="permissionId" required>
+                            <option value="">Choose a permission</option>
+                            <optgroup th:each="g : ${u.overridable}" th:label="${av.module(g.module)}">
+                                <option th:each="p : ${g.permissions}" th:value="${p.id}" th:text="${p.code} + ' · ' + ${p.name}">Permission</option>
+                            </optgroup>
+                        </select>
+                        <div class="invalid-feedback">Choose a permission.</div>
+                        <fieldset class="mt-3">
+                            <legend class="form-label fs-6">Effect (required)</legend>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="effect" id="vd-ov-grant" value="GRANT" required>
+                                <label class="form-check-label" for="vd-ov-grant">Grant: give this permission even without a role that has it (only permissions you hold)</label>
+                            </div>
+                            <div class="form-check">
+                                <input class="form-check-input" type="radio" name="effect" id="vd-ov-deny" value="DENY" required>
+                                <label class="form-check-label" for="vd-ov-deny">Deny: take this permission away even if a role gives it</label>
+                            </div>
+                        </fieldset>
+                        <label class="form-label mt-3" for="vd-ov-reason">Reason (required)</label>
+                        <textarea class="form-control" id="vd-ov-reason" name="reason" rows="2" maxlength="500" required></textarea>
+                        <div class="invalid-feedback">Give a reason.</div>
+                        <label class="form-label mt-3" for="vd-ov-until">Valid until (optional)</label>
+                        <input class="form-control" type="date" id="vd-ov-until" name="validUntil" th:min="${today}">
+                        <div class="form-text">Setting an override replaces any existing override of the same permission. It applies from the account's next request.</div>
+                    </div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" data-loading-text="Saving">Save override</button></div>
+                </form>
+            </div>
+        </div>
+    </th:block>
+</main>
+</body>
+</html>

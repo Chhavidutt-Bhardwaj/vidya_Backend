@@ -187,7 +187,7 @@ public class SchoolAccountService {
     }
 
     /** 12 characters from an unambiguous alphabet plus a digit and a symbol. */
-    static String temporaryPassword() {
+    public static String temporaryPassword() {
         StringBuilder b = new StringBuilder("V");
         for (int i = 0; i < 10; i++) {
             b.append(PASSWORD_CHARS.charAt(RANDOM.nextInt(PASSWORD_CHARS.length())));

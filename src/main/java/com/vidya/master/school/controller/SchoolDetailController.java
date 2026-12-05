@@ -29,6 +29,8 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.vidya.security.user.PlatformUserDetails;
 
 import java.util.List;
 import java.util.UUID;
@@ -194,8 +196,10 @@ public class SchoolDetailController {
     public ResponseEntity<ApiResponse<SchoolDocumentResponse>> verifyDocument(
             @PathVariable UUID id,
             @PathVariable UUID documentId,
-            @RequestParam UUID verifiedByUserId) {
-        SchoolDocumentResponse response = schoolDetailService.verifyDocument(id, documentId, verifiedByUserId);
+            // Deprecated and ignored: the verifier is always the signed-in user (kept so old clients still work).
+            @RequestParam(name = "verifiedByUserId", required = false) UUID ignoredVerifierId,
+            @AuthenticationPrincipal PlatformUserDetails principal) {
+        SchoolDocumentResponse response = schoolDetailService.verifyDocument(id, documentId, principal.getUserId());
         return ResponseEntity.ok(ApiResponse.success(ApiResponseCode.SUCCESS, "Document verified successfully", response));
     }
 
@@ -205,9 +209,11 @@ public class SchoolDetailController {
     public ResponseEntity<ApiResponse<SchoolDocumentResponse>> rejectDocument(
             @PathVariable UUID id,
             @PathVariable UUID documentId,
-            @RequestParam UUID rejectedByUserId,
-            @RequestParam String reason) {
-        SchoolDocumentResponse response = schoolDetailService.rejectDocument(id, documentId, rejectedByUserId, reason);
+            // Deprecated and ignored: the reviewer is always the signed-in user (kept so old clients still work).
+            @RequestParam(name = "rejectedByUserId", required = false) UUID ignoredReviewerId,
+            @RequestParam String reason,
+            @AuthenticationPrincipal PlatformUserDetails principal) {
+        SchoolDocumentResponse response = schoolDetailService.rejectDocument(id, documentId, principal.getUserId(), reason);
         return ResponseEntity.ok(ApiResponse.success(ApiResponseCode.SUCCESS, "Document marked as rejected", response));
     }
 

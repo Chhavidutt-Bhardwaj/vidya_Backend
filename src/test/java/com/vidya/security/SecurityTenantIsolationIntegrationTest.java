@@ -1,6 +1,5 @@
 package com.vidya.security;
 
-import com.vidya.common.exception.TenantAccessDeniedException;
 import com.vidya.master.school.entity.School;
 import com.vidya.master.school.entity.SchoolBoard;
 import com.vidya.master.school.entity.SchoolStatus;
@@ -47,9 +46,9 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -278,7 +277,7 @@ class SecurityTenantIsolationIntegrationTest {
         // Verify TenantContext was cleaned up after request completion
         assertThat(TenantContext.getTenantCode()).isNull();
 
-        // Step 6: Admin A attempts to access Tenant B via TenantResolutionFilter -> DENIED (TenantAccessDeniedException)
+        // Step 6: Admin A attempts to access Tenant B via TenantResolutionFilter -> DENIED (403 TENANT_ACCESS_DENIED)
         when(request.getHeader("X-Tenant-ID")).thenReturn("TNT-SHELBYVILLE");
 
         TenantRegistration regB = new TenantRegistration(
@@ -288,8 +287,15 @@ class SecurityTenantIsolationIntegrationTest {
         when(tenantRegistryService.findByTenantCode("TNT-SHELBYVILLE")).thenReturn(Optional.of(regB));
         when(tenantRepository.findByTenantCode("TNT-SHELBYVILLE")).thenReturn(Optional.of(tenantB));
 
-        assertThatThrownBy(() -> tenantResolutionFilter.doFilter(request, response, filterChain))
-                .isInstanceOf(TenantAccessDeniedException.class);
+        // Refused by the filter itself with a 403 JSON body (an exception thrown from a filter would never
+        // reach GlobalExceptionHandler in a real container); the request never reaches the chain.
+        java.io.StringWriter body = new java.io.StringWriter();
+        when(response.getWriter()).thenReturn(new java.io.PrintWriter(body));
+        FilterChain refusedChain = org.mockito.Mockito.mock(FilterChain.class); // earlier steps may use filterChain
+        tenantResolutionFilter.doFilter(request, response, refusedChain);
+        verify(response).setStatus(403);
+        verify(refusedChain, never()).doFilter(any(), any());
+        assertThat(body.toString()).contains("TENANT_ACCESS_DENIED").doesNotContain("TNT-");
 
         // Verify TenantContext remains clean after exception
         assertThat(TenantContext.getTenantCode()).isNull();
@@ -297,7 +303,7 @@ class SecurityTenantIsolationIntegrationTest {
 
     @Test
     @DisplayName("User whose token is for Tenant A sending X-Tenant-ID: B must be rejected (403)")
-    void userWithTenantAToken_sendingXTenantIdB_isRejectedWith403() {
+    void userWithTenantAToken_sendingXTenantIdB_isRejectedWith403() throws Exception {
         PlatformUserDetails principalA = new PlatformUserDetails(adminA);
         UsernamePasswordAuthenticationToken authToken =
                 new UsernamePasswordAuthenticationToken(principalA, null, principalA.getAuthorities());
@@ -314,15 +320,22 @@ class SecurityTenantIsolationIntegrationTest {
         when(userRepository.findById(adminAId)).thenReturn(Optional.of(adminA));
         when(tenantRepository.findByTenantCode("TNT-SHELBYVILLE")).thenReturn(Optional.of(tenantB));
 
-        assertThatThrownBy(() -> tenantResolutionFilter.doFilter(request, response, filterChain))
-                .isInstanceOf(TenantAccessDeniedException.class);
+        // Refused by the filter itself with a 403 JSON body (an exception thrown from a filter would never
+        // reach GlobalExceptionHandler in a real container); the request never reaches the chain.
+        java.io.StringWriter body = new java.io.StringWriter();
+        when(response.getWriter()).thenReturn(new java.io.PrintWriter(body));
+        FilterChain refusedChain = org.mockito.Mockito.mock(FilterChain.class); // earlier steps may use filterChain
+        tenantResolutionFilter.doFilter(request, response, refusedChain);
+        verify(response).setStatus(403);
+        verify(refusedChain, never()).doFilter(any(), any());
+        assertThat(body.toString()).contains("TENANT_ACCESS_DENIED").doesNotContain("TNT-");
 
         assertThat(TenantContext.getTenantCode()).isNull();
     }
 
     @Test
     @DisplayName("Token with no tenant/school claim accessing tenant-scoped endpoint must be rejected")
-    void tokenWithNoTenantClaim_accessingTenantScopedEndpoint_isRejected() {
+    void tokenWithNoTenantClaim_accessingTenantScopedEndpoint_isRejected() throws Exception {
         PlatformUser userNoSchool = new PlatformUser(
                 "USR-NO-SCH", "noschool@example.com", "hash", "No", "School", null, PlatformRole.SCHOOL_ADMIN, null
         );
@@ -343,8 +356,15 @@ class SecurityTenantIsolationIntegrationTest {
         when(tenantRegistryService.findByTenantCode("TNT-SPRINGFIELD")).thenReturn(Optional.of(regA));
         when(userRepository.findById(noSchoolUserId)).thenReturn(Optional.of(userNoSchool));
 
-        assertThatThrownBy(() -> tenantResolutionFilter.doFilter(request, response, filterChain))
-                .isInstanceOf(TenantAccessDeniedException.class);
+        // Refused by the filter itself with a 403 JSON body (an exception thrown from a filter would never
+        // reach GlobalExceptionHandler in a real container); the request never reaches the chain.
+        java.io.StringWriter body = new java.io.StringWriter();
+        when(response.getWriter()).thenReturn(new java.io.PrintWriter(body));
+        FilterChain refusedChain = org.mockito.Mockito.mock(FilterChain.class); // earlier steps may use filterChain
+        tenantResolutionFilter.doFilter(request, response, refusedChain);
+        verify(response).setStatus(403);
+        verify(refusedChain, never()).doFilter(any(), any());
+        assertThat(body.toString()).contains("TENANT_ACCESS_DENIED").doesNotContain("TNT-");
 
         assertThat(TenantContext.getTenantCode()).isNull();
     }

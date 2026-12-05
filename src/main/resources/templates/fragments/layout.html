@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<!--
+  Shared layout for every signed-in page (/app/**). A page uses it like this:
+
+    <html xmlns:th="http://www.thymeleaf.org"
+          th:replace="~{fragments/layout :: layout(~{::main})}">
+    <body><main> ...page content... </main></body>
+    </html>
+
+  The controller adds ${page} (com.vidya.web.layout.WebPage); com.vidya.web.layout.AppShellAdvice adds
+  ${shell} and ${currentUser}. Scripts are external files only (strict Content-Security-Policy).
+-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:fragment="layout(content)">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" type="image/svg+xml" th:href="@{/assets/img/favicon.svg}">
+    <meta name="robots" content="noindex, nofollow">
+    <title th:text="${page != null ? page.title + ' | Vidya' : 'Vidya'}">Vidya</title>
+    <link rel="stylesheet" th:href="@{/vendor/bootstrap-5.3.8/css/bootstrap.min.css}">
+    <link rel="stylesheet" th:href="@{/assets/css/vidya-app.css}">
+</head>
+<body class="vd-app">
+<a class="visually-hidden-focusable vd-skip-link" href="#vd-content">Skip to content</a>
+
+<header th:replace="~{fragments/topbar :: topbar}"></header>
+
+<div class="vd-shell">
+    <div th:replace="~{fragments/sidebar :: sidebar}"></div>
+
+    <div class="vd-main" id="vd-content" tabindex="-1">
+        <div th:replace="~{fragments/page-header :: header}"></div>
+        <main th:replace="${content}" class="vd-content">Page content</main>
+    </div>
+</div>
+
+<script th:src="@{/vendor/bootstrap-5.3.8/js/bootstrap.bundle.min.js}"></script>
+<script th:src="@{/assets/js/app-shell.js}"></script>
+<script th:src="@{/assets/js/app-ui.js}"></script>
+</body>
+</html>

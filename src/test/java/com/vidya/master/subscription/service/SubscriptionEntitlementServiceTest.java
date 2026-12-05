@@ -96,33 +96,79 @@ class SubscriptionEntitlementServiceTest {
     }
 
     @Test
-    @DisplayName("Should dynamically calculate quote for CUSTOM tier with modular add-ons and volume scaling")
-    void shouldCalculateQuoteWithTierAndAddons() {
-        when(subscriptionFeatureRepository.findByFeatureCode("STAFF_ATTENDANCE"))
-                .thenReturn(Optional.of(staffAttendanceFeature));
-        when(subscriptionFeatureRepository.findByFeatureCode("STAFF_PAYROLL"))
-                .thenReturn(Optional.of(staffPayrollFeature));
+    @DisplayName("Quote prices a plan version with an absolute discount and 18% GST (the plan price is already per cycle)")
+    void shouldCalculateQuoteFromPlanVersion() {
+        com.vidya.master.subscription.repository.SubscriptionPlanRepository planRepository =
+                org.mockito.Mockito.mock(com.vidya.master.subscription.repository.SubscriptionPlanRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(entitlementService, "planRepository", planRepository);
+        UUID planId = UUID.randomUUID();
+        when(planRepository.findById(planId)).thenReturn(Optional.of(proPlan));
 
         CalculatePlanQuoteRequest request = new CalculatePlanQuoteRequest(
-                PlanTier.CUSTOM,
-                BillingCycle.ANNUAL,
-                List.of("STAFF_ATTENDANCE", "STAFF_PAYROLL"),
-                800, // 800 students -> 3 extra blocks of 100
-                50,
-                new BigDecimal("10.00") // 10% discount
-        );
+                PlanTier.CUSTOM, BillingCycle.ANNUAL, List.of(),
+                800, 50, null, planId, new BigDecimal("1000.00"), "Launch partner");
 
         CalculatePlanQuoteResponse quote = entitlementService.calculatePlanQuote(request);
 
-        assertThat(quote).isNotNull();
-        assertThat(quote.tier()).isEqualTo(PlanTier.CUSTOM);
+        // student/staff counts are not priced; there are no add-ons
+        assertThat(quote.tier()).isEqualTo(PlanTier.PRO);
         assertThat(quote.billingCycle()).isEqualTo(BillingCycle.ANNUAL);
-        // Custom has base 0. Addons = (400*10) + (1200*10) + (3*150*10) = 4000 + 12000 + 4500 = 20500
-        assertThat(quote.grossAmount()).isGreaterThan(BigDecimal.ZERO);
-        assertThat(quote.discountAmount()).isGreaterThan(BigDecimal.ZERO);
-        assertThat(quote.taxAmount()).isGreaterThan(BigDecimal.ZERO);
-        assertThat(quote.netPayableAmount()).isGreaterThan(quote.taxableAmount());
-        assertThat(quote.itemizedBreakdown()).isNotEmpty();
+        assertThat(quote.basePrice()).isEqualByComparingTo("49990.00");
+        assertThat(quote.addonsTotal()).isEqualByComparingTo("0.00");
+        assertThat(quote.grossAmount()).isEqualByComparingTo("49990.00");
+        assertThat(quote.discountAmount()).isEqualByComparingTo("1000.00");
+        assertThat(quote.taxableAmount()).isEqualByComparingTo("48990.00");
+        assertThat(quote.taxRate()).isEqualByComparingTo("18.00");
+        assertThat(quote.taxAmount()).isEqualByComparingTo("8818.20");
+        assertThat(quote.netPayableAmount()).isEqualByComparingTo("57808.20");
+        assertThat(quote.itemizedBreakdown()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("Add-ons are refused by the quote: a subscription cannot carry them, so the quote would not match it")
+    void quoteRefusesAddons() {
+        com.vidya.master.subscription.repository.SubscriptionPlanRepository planRepository =
+                org.mockito.Mockito.mock(com.vidya.master.subscription.repository.SubscriptionPlanRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(entitlementService, "planRepository", planRepository);
+        UUID planId = UUID.randomUUID();
+        org.mockito.Mockito.lenient().when(planRepository.findById(planId)).thenReturn(Optional.of(proPlan));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> entitlementService.calculatePlanQuote(new CalculatePlanQuoteRequest(
+                        null, BillingCycle.ANNUAL, List.of("STAFF_PAYROLL"), null, null, null, planId, null, null)))
+                .isInstanceOf(com.vidya.common.exception.BusinessException.class)
+                .hasMessageContaining("Add-ons cannot be quoted");
+        // an empty or blank list is the same as none
+        assertThat(entitlementService.calculatePlanQuote(new CalculatePlanQuoteRequest(
+                null, null, java.util.Arrays.asList(" ", null), null, null, null, planId, null, null)).netPayableAmount())
+                .isEqualByComparingTo("58988.20");
+    }
+
+    @Test
+    @DisplayName("A tier-only quote request is refused with a clear error requiring planId")
+    void tierOnlyQuoteRequiresPlan() {
+        CalculatePlanQuoteRequest request = new CalculatePlanQuoteRequest(
+                PlanTier.PRO, BillingCycle.ANNUAL, List.of(), 800, 50, null, null, null, null);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> entitlementService.calculatePlanQuote(request))
+                .isInstanceOf(com.vidya.common.exception.BusinessException.class)
+                .hasMessageContaining("planId is required");
+    }
+
+    @Test
+    @DisplayName("Percentage discounts and a cycle other than the plan's are refused")
+    void quoteRefusesPercentageAndOtherCycle() {
+        com.vidya.master.subscription.repository.SubscriptionPlanRepository planRepository =
+                org.mockito.Mockito.mock(com.vidya.master.subscription.repository.SubscriptionPlanRepository.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(entitlementService, "planRepository", planRepository);
+        UUID planId = UUID.randomUUID();
+        org.mockito.Mockito.lenient().when(planRepository.findById(planId)).thenReturn(Optional.of(proPlan));
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> entitlementService.calculatePlanQuote(new CalculatePlanQuoteRequest(
+                        null, null, List.of(), null, null, new BigDecimal("10"), planId, null, null)))
+                .isInstanceOf(com.vidya.common.exception.BusinessException.class);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> entitlementService.calculatePlanQuote(new CalculatePlanQuoteRequest(
+                        null, BillingCycle.MONTHLY, List.of(), null, null, null, planId, null, null)))
+                .isInstanceOf(com.vidya.common.exception.BusinessException.class)
+                .hasMessageContaining("cycle");
     }
 
     @Test
@@ -216,11 +262,105 @@ class SubscriptionEntitlementServiceTest {
         SchoolSubscriptionFeatureOverride ovr = new SchoolSubscriptionFeatureOverride(
                 sampleSchool, null, "STAFF_ATTENDANCE", true, null, BigDecimal.ZERO, null, null
         );
+        when(subscriptionFeatureRepository.findByFeatureCode("STAFF_ATTENDANCE"))
+                .thenReturn(Optional.of(staffAttendanceFeature));
         when(overrideRepository.findBySchoolIdAndFeatureCode(schoolId, "STAFF_ATTENDANCE"))
                 .thenReturn(Optional.of(ovr));
+        when(schoolSubscriptionRepository.findActiveSubscriptionsBySchoolId(schoolId))
+                .thenReturn(List.of(subscription(com.vidya.master.subscription.entity.SubscriptionStatus.ACTIVE)));
 
         boolean moduleEnabled = entitlementService.isModuleEnabled(schoolId, "STAFF_MANAGEMENT");
 
         assertThat(moduleEnabled).isTrue();
+    }
+
+    @Test
+    @DisplayName("Kill switch: an INACTIVE catalogue feature is off even with an enabling override, and is off in the tree")
+    void inactiveFeatureIsOffEverywhere() {
+        org.springframework.test.util.ReflectionTestUtils.setField(staffPayrollFeature, "status", FeatureStatus.INACTIVE);
+        org.mockito.Mockito.lenient().when(subscriptionFeatureRepository.findByFeatureCode("STAFF_PAYROLL"))
+                .thenReturn(Optional.of(staffPayrollFeature));
+        SchoolSubscriptionFeatureOverride ovr = new SchoolSubscriptionFeatureOverride(
+                sampleSchool, null, "STAFF_PAYROLL", true, null, BigDecimal.ZERO, null, null);
+        org.mockito.Mockito.lenient().when(overrideRepository.findBySchoolIdAndFeatureCode(schoolId, "STAFF_PAYROLL"))
+                .thenReturn(Optional.of(ovr));
+
+        assertThat(entitlementService.isFeatureEnabled(schoolId, "STAFF_PAYROLL")).isFalse();
+
+        // an override cannot switch an inactive feature on
+        when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(sampleSchool));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> entitlementService.overrideSchoolFeature(schoolId,
+                        new SchoolFeatureOverrideRequest("STAFF_PAYROLL", true, null, null, null), UUID.randomUUID()))
+                .isInstanceOf(com.vidya.common.exception.BusinessException.class)
+                .hasMessageContaining("inactive");
+
+        // entitlement tree: plan includes payroll, override enables it, but it stays off
+        SubscriptionPlanFeature pf = new SubscriptionPlanFeature(proPlan, staffPayrollFeature, true, null);
+        proPlan.addFeature(pf);
+        SchoolSubscription sub = new SchoolSubscription(
+                "SUB-002", schoolId, proPlan, "PRO", 1, LocalDate.now(), LocalDate.now().plusYears(1),
+                BillingCycle.ANNUAL, new BigDecimal("49990.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("49990.00"), "INR", com.vidya.master.subscription.entity.SubscriptionStatus.ACTIVE, true, null);
+        when(schoolSubscriptionRepository.findActiveSubscriptionsBySchoolId(schoolId)).thenReturn(List.of(sub));
+        when(overrideRepository.findBySchoolId(schoolId)).thenReturn(List.of(ovr));
+        when(subscriptionFeatureRepository.findAllByOrderByDisplayOrderAsc()).thenReturn(List.of(staffPayrollFeature));
+
+        SchoolEntitlementResponse tree = entitlementService.getSchoolEntitlements(schoolId);
+        assertThat(tree.modules()).allSatisfy(m -> assertThat(m.subFeatures()).allSatisfy(f -> assertThat(f.isEnabled()).isFalse()));
+    }
+
+    private SchoolSubscription subscription(com.vidya.master.subscription.entity.SubscriptionStatus status) {
+        return new SchoolSubscription(
+                "SUB-S", schoolId, proPlan, "PRO", 1, LocalDate.now(), LocalDate.now().plusYears(1),
+                BillingCycle.ANNUAL, new BigDecimal("49990.00"), BigDecimal.ZERO, BigDecimal.ZERO,
+                new BigDecimal("49990.00"), "INR", status, true, null);
+    }
+
+    @Test
+    @DisplayName("Without a TRIAL or ACTIVE subscription (e.g. SUSPENDED) nothing is granted: overrides do not bypass it")
+    void overridesDoNotBypassSuspension() {
+        // the plan includes attendance; payroll is enabled only by an override
+        proPlan.addFeature(new SubscriptionPlanFeature(proPlan, staffAttendanceFeature, true, null));
+        SchoolSubscriptionFeatureOverride payroll = new SchoolSubscriptionFeatureOverride(
+                sampleSchool, null, "STAFF_PAYROLL", true, null, BigDecimal.ZERO, null, null);
+        org.mockito.Mockito.lenient().when(subscriptionFeatureRepository.findByFeatureCode("STAFF_PAYROLL")).thenReturn(Optional.of(staffPayrollFeature));
+        org.mockito.Mockito.lenient().when(subscriptionFeatureRepository.findByFeatureCode("STAFF_ATTENDANCE")).thenReturn(Optional.of(staffAttendanceFeature));
+        org.mockito.Mockito.lenient().when(overrideRepository.findBySchoolIdAndFeatureCode(schoolId, "STAFF_PAYROLL")).thenReturn(Optional.of(payroll));
+        org.mockito.Mockito.lenient().when(overrideRepository.findBySchoolIdAndFeatureCode(schoolId, "STAFF_ATTENDANCE")).thenReturn(Optional.empty());
+        org.mockito.Mockito.lenient().when(overrideRepository.findBySchoolId(schoolId)).thenReturn(List.of(payroll));
+        org.mockito.Mockito.lenient().when(subscriptionFeatureRepository.findByParentModuleCode("STAFF_MANAGEMENT"))
+                .thenReturn(List.of(staffAttendanceFeature, staffPayrollFeature));
+        org.mockito.Mockito.lenient().when(subscriptionFeatureRepository.findByStatus(FeatureStatus.ACTIVE))
+                .thenReturn(List.of(staffAttendanceFeature, staffPayrollFeature));
+        org.mockito.Mockito.lenient().when(subscriptionFeatureRepository.findAllByOrderByDisplayOrderAsc())
+                .thenReturn(List.of(staffAttendanceFeature, staffPayrollFeature));
+        org.mockito.Mockito.lenient().when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(sampleSchool));
+
+        // suspended: the TRIAL/ACTIVE query returns nothing
+        when(schoolSubscriptionRepository.findActiveSubscriptionsBySchoolId(schoolId)).thenReturn(List.of());
+        assertThat(entitlementService.isFeatureEnabled(schoolId, "STAFF_PAYROLL")).isFalse();
+        assertThat(entitlementService.isFeatureEnabled(schoolId, "STAFF_ATTENDANCE")).isFalse();
+        assertThat(entitlementService.isModuleEnabled(schoolId, "STAFF_MANAGEMENT")).isFalse();
+        assertThat(entitlementService.getEnabledFeatureCodes(schoolId)).isEmpty();
+        assertThat(entitlementService.getSchoolEntitlements(schoolId).modules())
+                .allSatisfy(m -> assertThat(m.subFeatures()).allSatisfy(f -> assertThat(f.isEnabled()).isFalse()));
+
+        // reactivated (ACTIVE again): plan features and the override are back
+        when(schoolSubscriptionRepository.findActiveSubscriptionsBySchoolId(schoolId))
+                .thenReturn(List.of(subscription(com.vidya.master.subscription.entity.SubscriptionStatus.ACTIVE)));
+        assertThat(entitlementService.isFeatureEnabled(schoolId, "STAFF_PAYROLL")).isTrue();
+        assertThat(entitlementService.isFeatureEnabled(schoolId, "STAFF_ATTENDANCE")).isTrue();
+        assertThat(entitlementService.isModuleEnabled(schoolId, "STAFF_MANAGEMENT")).isTrue();
+        assertThat(entitlementService.getEnabledFeatureCodes(schoolId))
+                .containsExactlyInAnyOrder("STAFF_ATTENDANCE", "STAFF_PAYROLL", "STAFF_MANAGEMENT");
+        assertThat(entitlementService.getSchoolEntitlements(schoolId).modules())
+                .allSatisfy(m -> assertThat(m.subFeatures()).allSatisfy(f -> assertThat(f.isEnabled()).isTrue()));
+
+        // the kill switch still wins over plan and override while active
+        org.springframework.test.util.ReflectionTestUtils.setField(staffPayrollFeature, "status", FeatureStatus.INACTIVE);
+        org.mockito.Mockito.lenient().when(subscriptionFeatureRepository.findByStatus(FeatureStatus.ACTIVE))
+                .thenReturn(List.of(staffAttendanceFeature));
+        assertThat(entitlementService.isFeatureEnabled(schoolId, "STAFF_PAYROLL")).isFalse();
+        assertThat(entitlementService.getEnabledFeatureCodes(schoolId)).containsExactlyInAnyOrder("STAFF_ATTENDANCE", "STAFF_MANAGEMENT");
     }
 }

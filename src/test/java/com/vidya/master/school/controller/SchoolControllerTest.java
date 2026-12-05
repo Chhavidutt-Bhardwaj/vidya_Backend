@@ -217,7 +217,7 @@ class SchoolControllerTest {
     @Test
     @DisplayName("PATCH /api/v1/schools/{id}/status should update status")
     void changeSchoolStatus_Success() throws Exception {
-        when(schoolService.changeSchoolStatus(eq(schoolId), eq(SchoolStatus.SUSPENDED)))
+        when(schoolService.changeSchoolStatus(eq(schoolId), eq(SchoolStatus.SUSPENDED), org.mockito.ArgumentMatchers.isNull()))
                 .thenReturn(sampleSchoolResponse);
 
         mockMvc.perform(patch("/api/v1/schools/{id}/status?status=SUSPENDED", schoolId))

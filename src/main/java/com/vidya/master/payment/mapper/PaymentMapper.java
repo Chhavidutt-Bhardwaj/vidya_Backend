@@ -23,12 +23,10 @@ public class PaymentMapper {
                 .paymentProvider(tx.getPaymentProvider())
                 .providerTransactionId(tx.getProviderTransactionId())
                 .providerOrderId(tx.getProviderOrderId())
-                .idempotencyKey(tx.getIdempotencyKey())
                 .paymentMethod(tx.getPaymentMethod())
                 .failureReason(tx.getFailureReason())
                 .initiatedAt(tx.getInitiatedAt())
                 .completedAt(tx.getCompletedAt())
-                .rawCallback(tx.getRawCallback())
                 .createdAt(tx.getCreatedAt())
                 .updatedAt(tx.getUpdatedAt())
                 .build();

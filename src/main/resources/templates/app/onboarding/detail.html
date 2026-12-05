@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Onboarding application detail (/app/onboarding/{code}?tab=...).
+  Data from com.vidya.web.app.onboarding.OnboardingWebController#detail (${d}: OnboardingViews.Detail).
+  ${actions} holds the workflow actions that apply now AND that the viewer's permissions allow; it only
+  decides which buttons are shown. Every action is authorized and validated again on the server.
+  Every consequential action opens a confirmation dialog (Bootstrap data-bs-* attributes, no inline script);
+  forms use th:action, which adds the CSRF token.
+  Stored URLs are linked only when ${vh.link(url)} accepts them (http/https), otherwise shown as text.
+-->
+<main class="vd-content vd-onboarding-detail" th:with="a=${app}, s=${school}">
+
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <!-- Shown once, right after the administrator account was created. Not stored anywhere else. -->
+    <div class="vd-alert vd-alert-warning vd-credentials" role="status" th:if="${adminCredentials != null}"
+         data-flash-credentials>
+        <strong>Administrator account created.</strong>
+        Give these sign-in details to the school securely. The temporary password is shown only now.
+        <dl class="vd-dl mt-2 mb-0">
+            <div><dt>E-mail</dt><dd th:text="${adminCredentials.email}">e-mail</dd></div>
+            <div><dt>Temporary password</dt>
+                <dd><code th:text="${adminCredentials.temporaryPassword}">secret</code>
+                    <button type="button" class="vd-copy-btn" th:data-vd-copy="${adminCredentials.temporaryPassword}"
+                            aria-label="Copy temporary password" title="Copy temporary password"><svg th:replace="~{fragments/icons :: icon('copy')}"></svg></button></dd></div>
+        </dl>
+    </div>
+
+    <!-- ============================ Summary ============================ -->
+    <section class="vd-card vd-card-pad vd-school-head" aria-label="Application summary">
+        <div class="vd-school-head-main">
+            <span class="vd-entity-mark vd-entity-mark-lg" aria-hidden="true" th:text="${vh.initials(s != null ? s.schoolName : a.onboardingCode)}">BI</span>
+            <span class="vd-code vd-code-copy">
+                <span th:text="${a.onboardingCode}">ONB</span>
+                <button type="button" class="vd-copy-btn" th:data-vd-copy="${a.onboardingCode}" aria-label="Copy application number"
+                        title="Copy application number"><svg th:replace="~{fragments/icons :: icon('copy')}"></svg></button>
+            </span>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${a.stage.tone()}" th:text="${a.stage.label()}" data-field="stage">Stage</span>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${ov.tone(a.status)}" th:text="${vh.label(a.status)}" data-field="status">Status</span>
+            <span class="vd-cell-sub" th:text="'Applied ' + ${vh.date(a.startedAt)} + ' · ' + ${vh.label(a.source)}">Applied</span>
+        </div>
+        <div class="vd-school-actions" th:unless="${actions.isEmpty()}">
+            <button type="button" class="btn btn-sm" th:each="act : ${actionList}"
+                    th:classappend="${act.name() == 'REJECT'} ? 'btn-outline-danger' : (${act.name() == 'REQUEST_INFO' or act.name() == 'WAIVE_PAYMENT'} ? 'btn-outline-secondary' : 'btn-primary')"
+                    data-bs-toggle="modal" th:attr="data-bs-target='#vd-act-' + ${act.name()}"
+                    th:data-action="${act.name()}" th:text="${act.label()}">Action</button>
+        </div>
+        <p class="vd-cell-sub mb-0 w-100" th:if="${actions.isEmpty()}" data-field="next-step"
+           th:text="'Next step: ' + ${a.nextStep}">Next step</p>
+    </section>
+
+    <!-- ============================ Progress ============================ -->
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-progress-title">
+        <h2 class="visually-hidden" id="vd-progress-title">Workflow progress</h2>
+        <ol class="vd-steps" data-section="progress">
+            <li th:each="p, it : ${d.progress}" class="vd-step" th:classappend="'is-' + ${p.state}"
+                th:data-step="${p.key}" th:aria-current="${p.state == 'current'} ? 'step' : null">
+                <span class="vd-step-mark" aria-hidden="true" th:text="${p.state == 'done'} ? '✓' : (${p.state == 'failed'} ? '!' : ${it.count})">1</span>
+                <span class="vd-step-label" th:text="${p.label}">Step</span>
+                <span class="visually-hidden" th:text="${p.state == 'done'} ? '(completed)' : (${p.state == 'current'} ? '(current step)' : (${p.state == 'failed'} ? '(stopped here)' : '(not started)'))">state</span>
+            </li>
+        </ol>
+        <div class="vd-alert vd-alert-error mt-3 mb-0" role="note" th:if="${a.status.name() == 'REJECTED'}" data-field="rejection">
+            <strong>Rejected.</strong> <span th:text="${a.rejectionReason ?: 'No reason was recorded.'}">Reason</span>
+        </div>
+        <div class="vd-alert vd-alert-error mt-3 mb-0" role="note"
+             th:if="${a.status.name() == 'PROVISIONING_FAILED' or a.status.name() == 'FAILED'}" data-field="provisioning-failed">
+            <strong>Provisioning failed.</strong> The school was not activated. The tenant set-up can be retried; it resumes
+            after the last step that completed.
+        </div>
+        <div class="vd-alert vd-alert-warning mt-3 mb-0" role="status" th:if="${d.provisioning.running}" data-field="provisioning-running">
+            <strong>Provisioning is in progress.</strong> Reload this page in a minute to see the result.
+        </div>
+    </section>
+
+    <!-- ============================ Tabs ============================ -->
+    <nav class="vd-tabs" aria-label="Application sections">
+        <a th:each="t : ${tabs}" class="vd-tab" th:classappend="${t.key == tab} ? 'active'"
+           th:aria-current="${t.key == tab} ? 'page' : null" th:data-tab="${t.key}"
+           th:href="@{${t.href}}" th:text="${t.label}">Overview</a>
+    </nav>
+
+    <!-- ============================ Overview ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'overview'}" data-panel="overview" aria-label="Overview">
+        <div class="row g-4">
+            <div class="col-12 col-lg-7">
+                <h2 class="vd-card-title mb-3">Application</h2>
+                <dl class="vd-dl">
+                    <div><dt>Application no.</dt><dd><code th:text="${a.onboardingCode}">ONB</code></dd></div>
+                    <div><dt>Workflow status</dt><dd th:text="${vh.label(a.status)}">Status</dd></div>
+                    <div><dt>Stage</dt><dd th:text="${a.stage.label()}">Stage</dd></div>
+                    <div><dt>Current step</dt><dd th:text="${vh.label(a.currentStep)}">Step</dd></div>
+                    <div><dt>Source</dt><dd th:text="${vh.label(a.source)}">Website</dd></div>
+                    <div><dt>Started</dt><dd th:text="${vh.dateTime(a.startedAt)}">—</dd></div>
+                    <div><dt>Submitted</dt><dd th:text="${vh.dateTime(a.submittedAt)}">—</dd></div>
+                    <div><dt>Completed</dt><dd th:text="${vh.dateTime(a.completedAt)}">—</dd></div>
+                    <div><dt>Last updated</dt><dd th:text="${vh.dateTime(a.updatedAt)}">—</dd></div>
+                    <div><dt>Next step</dt><dd th:text="${a.nextStep}" data-field="overview-next">Next</dd></div>
+                </dl>
+            </div>
+            <div class="col-12 col-lg-5">
+                <h2 class="vd-card-title mb-3">School</h2>
+                <dl class="vd-dl" th:if="${s != null}">
+                    <div><dt>Name</dt><dd th:text="${s.schoolName}">Name</dd></div>
+                    <div><dt>School code</dt><dd><code th:text="${s.schoolCode}">SCH</code></dd></div>
+                    <div><dt>School status</dt><dd><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(s.status)}"
+                                                         th:text="${vh.label(s.status)}" data-field="school-status">Draft</span></dd></div>
+                    <div><dt>E-mail</dt><dd th:text="${s.email ?: '—'}">mail</dd></div>
+                    <div><dt>Phone</dt><dd th:text="${s.phone ?: '—'}">phone</dd></div>
+                    <div th:each="c : ${d.contacts}" th:if="${c.isPrimary}"><dt>Primary contact</dt>
+                        <dd><span th:text="${c.fullName}">Name</span>
+                            <span class="vd-cell-sub d-block" th:text="${vh.join(c.email, c.phone)}">contact</span></dd></div>
+                </dl>
+                <p class="text-muted" th:if="${s == null}">No school record is linked to this application.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================ School & contacts ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'school'}" data-panel="school" aria-label="School and contacts">
+        <h2 class="vd-card-title mb-3">School information</h2>
+        <dl class="vd-dl" th:if="${s != null}">
+            <div><dt>School name</dt><dd th:text="${s.schoolName}">Name</dd></div>
+            <div><dt>Legal name</dt><dd th:text="${s.legalName ?: '—'}">Legal</dd></div>
+            <div><dt>Registration number</dt><dd th:text="${s.registrationNumber ?: '—'}">Reg</dd></div>
+            <div><dt>Board</dt><dd th:text="${s.board != null ? s.board.name() : '—'}">CBSE</dd></div>
+            <div><dt>School type</dt><dd th:text="${vh.label(s.schoolType)}">Type</dd></div>
+            <div><dt>E-mail</dt><dd th:text="${s.email ?: '—'}">mail</dd></div>
+            <div><dt>Phone</dt><dd th:text="${s.phone ?: '—'}">phone</dd></div>
+            <div><dt>Website</dt>
+                <dd><a th:if="${vh.link(s.website) != null}" th:href="${vh.link(s.website)}" th:text="${s.website}"
+                       target="_blank" rel="noopener noreferrer nofollow">site</a>
+                    <span th:if="${vh.link(s.website) == null}" th:text="${s.website ?: '—'}">—</span></dd></div>
+        </dl>
+
+        <h3 class="vd-card-title mt-4 mb-2" id="vd-contacts">Contacts</h3>
+        <th:block th:if="${d.contacts.isEmpty()}"><div th:replace="~{fragments/states :: empty('No contacts were provided.')}"></div></th:block>
+        <div class="table-responsive" th:unless="${d.contacts.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-contacts">
+                <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">E-mail</th><th scope="col">Phone</th></tr></thead>
+                <tbody>
+                <tr th:each="c : ${d.contacts}">
+                    <td><span class="vd-cell-title" th:text="${c.fullName}">Name</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${c.isPrimary}">Primary</span>
+                        <div class="vd-cell-sub" th:if="${c.designation != null}" th:text="${c.designation}">Role</div></td>
+                    <td th:text="${vh.label(c.contactType)}">Type</td>
+                    <td th:text="${c.email ?: '—'}">mail</td>
+                    <td th:text="${c.phone ?: '—'}">phone</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h3 class="vd-card-title mt-4 mb-2" id="vd-addresses">Addresses</h3>
+        <th:block th:if="${d.addresses.isEmpty()}"><div th:replace="~{fragments/states :: empty('No addresses were provided.')}"></div></th:block>
+        <div class="table-responsive" th:unless="${d.addresses.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-addresses">
+                <thead><tr><th scope="col">Type</th><th scope="col">Address</th><th scope="col">City / state</th><th scope="col">PIN</th></tr></thead>
+                <tbody>
+                <tr th:each="ad : ${d.addresses}">
+                    <td><span th:text="${vh.label(ad.addressType)}">Type</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${ad.isPrimary}">Primary</span></td>
+                    <td th:text="${vh.join(ad.addressLine1, ad.addressLine2, ad.landmark)}">Line</td>
+                    <td th:text="${vh.join(ad.city, ad.state, ad.country)}">City</td>
+                    <td th:text="${ad.pincode ?: '—'}">PIN</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h3 class="vd-card-title mt-4 mb-2" id="vd-boards">Board affiliations</h3>
+        <th:block th:if="${d.boards.isEmpty()}"><div th:replace="~{fragments/states :: empty('No board affiliations were provided.')}"></div></th:block>
+        <div class="table-responsive" th:unless="${d.boards.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-boards">
+                <thead><tr><th scope="col">Board</th><th scope="col">Affiliation no.</th><th scope="col">Level</th>
+                    <th scope="col">Valid</th><th scope="col">Status</th><th scope="col">Letter</th></tr></thead>
+                <tbody>
+                <tr th:each="b : ${d.boards}">
+                    <td><span th:text="${b.boardName ?: vh.label(b.boardType)}">Board</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${b.isPrimaryBoard}">Primary</span></td>
+                    <td th:text="${b.affiliationNumber ?: '—'}">No</td>
+                    <td th:text="${vh.label(b.affiliationLevel)}">Level</td>
+                    <td class="vd-cell-sub" th:text="${vh.date(b.validFrom)} + ' – ' + ${vh.date(b.validTo)}">dates</td>
+                    <td th:text="${vh.label(b.status)}">Status</td>
+                    <td><a th:if="${vh.link(b.affiliationLetterUrl) != null}" th:href="${vh.link(b.affiliationLetterUrl)}"
+                           target="_blank" rel="noopener noreferrer nofollow">Open</a>
+                        <span th:if="${vh.link(b.affiliationLetterUrl) == null}" class="text-muted">—</span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Documents ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'documents'}" data-panel="documents" aria-labelledby="vd-documents">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-documents">Documents</h2>
+            <span class="vd-card-meta">Verification is recorded under your name.</span>
+        </div>
+        <th:block th:if="${d.documents.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('No documents have been submitted for this application.')}"></div>
+        </th:block>
+        <div class="table-responsive" th:unless="${d.documents.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Submitted / issued</th>
+                    <th scope="col">File</th><th scope="col">Verification</th>
+                    <th scope="col" th:if="${canVerifyDocuments}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="doc : ${d.documents}" th:data-document="${doc.id}">
+                    <td><span class="vd-cell-title" th:text="${doc.documentName}">Doc</span>
+                        <div class="vd-cell-sub" th:if="${doc.documentNumber != null}" th:text="'No. ' + ${doc.documentNumber}">No.</div></td>
+                    <td th:text="${vh.label(doc.documentType)}">Type</td>
+                    <td class="vd-cell-sub" th:text="${vh.date(doc.issuedDate)} + ' / expires ' + ${vh.date(doc.expiryDate)}">Dates</td>
+                    <td>
+                        <a th:if="${vh.link(doc.fileUrl) != null}" th:href="${vh.link(doc.fileUrl)}"
+                           target="_blank" rel="noopener noreferrer nofollow" data-doc-link>Open file</a>
+                        <span th:if="${vh.link(doc.fileUrl) == null}" class="text-muted" data-unsafe-link>Link not shown (not an http/https address)</span>
+                    </td>
+                    <td><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(doc.verificationStatus)}"
+                              th:text="${vh.label(doc.verificationStatus)}">Pending</span>
+                        <div class="vd-cell-sub" th:if="${doc.verifiedByUserId != null}"
+                             th:text="'By ' + ${d.reviewerNames.get(doc.verifiedByUserId)}" data-field="reviewer">By</div>
+                        <div class="vd-cell-sub" th:if="${doc.verifiedAt != null}" th:text="${vh.dateTime(doc.verifiedAt)}">When</div>
+                        <div class="vd-cell-sub" th:if="${doc.rejectionReason != null}" th:text="'Reason: ' + ${doc.rejectionReason}">Reason</div></td>
+                    <td class="text-end text-nowrap" th:if="${canVerifyDocuments}">
+                        <button th:if="${doc.verificationStatus.name() != 'VERIFIED'}" type="button" class="btn btn-link btn-sm"
+                                data-bs-toggle="modal" th:attr="data-bs-target='#vd-doc-verify-' + ${doc.id}">Verify</button>
+                        <button th:if="${doc.verificationStatus.name() != 'REJECTED'}" type="button" class="btn btn-link btn-sm text-danger"
+                                data-bs-toggle="modal" th:attr="data-bs-target='#vd-doc-reject-' + ${doc.id}">Reject</button>
+
+                        <div th:if="${doc.verificationStatus.name() != 'VERIFIED'}" class="modal fade text-start" tabindex="-1"
+                             th:id="'vd-doc-verify-' + ${doc.id}" aria-hidden="true" th:attr="aria-labelledby='vd-doc-verify-t-' + ${doc.id}">
+                            <div class="modal-dialog modal-dialog-centered">
+                                <form class="modal-content" method="post"
+                                      th:action="@{/app/onboarding/{c}/documents/{id}/verify(c=${a.onboardingCode},id=${doc.id})}">
+                                    <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-doc-verify-t-' + ${doc.id}">Verify document?</h2>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                    <div class="modal-body text-wrap"><p class="mb-0" th:text="${doc.documentName} + ' will be marked verified by you.'">Text</p></div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                        <button type="submit" class="btn btn-primary" data-loading-text="Verifying">Verify</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                        <div th:if="${doc.verificationStatus.name() != 'REJECTED'}" class="modal fade text-start" tabindex="-1"
+                             th:id="'vd-doc-reject-' + ${doc.id}" aria-hidden="true" th:attr="aria-labelledby='vd-doc-reject-t-' + ${doc.id}">
+                            <div class="modal-dialog modal-dialog-centered">
+                                <form class="modal-content" method="post" novalidate data-vd-validate
+                                      th:action="@{/app/onboarding/{c}/documents/{id}/reject(c=${a.onboardingCode},id=${doc.id})}">
+                                    <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-doc-reject-t-' + ${doc.id}">Reject document?</h2>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                    <div class="modal-body text-wrap">
+                                        <label class="form-label" th:for="'vd-doc-reason-' + ${doc.id}">Reason (required)</label>
+                                        <textarea class="form-control" name="reason" rows="3" maxlength="1000" required
+                                                  th:id="'vd-doc-reason-' + ${doc.id}"></textarea>
+                                        <div class="invalid-feedback">Please give a reason.</div>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                        <button type="submit" class="btn btn-danger" data-loading-text="Rejecting">Reject</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Plan & payment ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'billing'}" data-panel="billing" aria-label="Plan and payment">
+        <th:block th:if="${d.subscriptionsVisible}">
+            <h2 class="vd-card-title mb-2" id="vd-plan-title">Subscription plan</h2>
+            <th:block th:if="${d.subscriptions.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty('No plan has been selected yet.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:unless="${d.subscriptions.isEmpty()}">
+                <table class="table vd-table align-middle mb-0" aria-labelledby="vd-plan-title">
+                    <thead><tr><th scope="col">Plan</th><th scope="col">Billing</th><th scope="col" class="text-end">Base</th>
+                        <th scope="col" class="text-end">Discount</th><th scope="col" class="text-end">Tax</th>
+                        <th scope="col" class="text-end">Total</th><th scope="col">Status</th><th scope="col">Period</th></tr></thead>
+                    <tbody>
+                    <tr th:each="sub, it : ${d.subscriptions}" th:data-subscription="${sub.subscriptionCode}">
+                        <td><span class="vd-cell-title" th:text="${sub.planCode}">PLAN</span>
+                            <span class="vd-pill vd-tone-primary ms-1" th:if="${it.first}">Latest</span>
+                            <div class="vd-cell-sub" th:text="${sub.subscriptionCode} + ' · v' + ${sub.planVersion}">SUB</div></td>
+                        <td th:text="${vh.label(sub.billingCycle)}">Annual</td>
+                        <td class="text-end text-nowrap" th:text="${vh.money(sub.baseAmount, sub.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${vh.money(sub.discountAmount, sub.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${vh.money(sub.taxAmount, sub.currency)}">0</td>
+                        <td class="text-end text-nowrap vd-cell-title" th:text="${vh.money(sub.finalAmount, sub.currency)}">0</td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(sub.status)}" th:text="${vh.label(sub.status)}">Active</span></td>
+                        <td class="vd-cell-sub text-nowrap" th:text="${vh.date(sub.startDate)} + ' – ' + ${vh.date(sub.endDate)}">dates</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <p class="vd-cell-sub mt-2 mb-0">Amounts are shown in each subscription's own currency and are never added together.</p>
+        </th:block>
+
+        <th:block th:if="${d.paymentsVisible}">
+            <h2 class="vd-card-title mt-4 mb-2" id="vd-pay-title">Payments</h2>
+            <div class="vd-alert vd-alert-warning" role="note" th:if="${d.payments.?[simulated].size() > 0}" data-field="simulated-note">
+                Razorpay and Cashfree payments on this platform come from <strong>simulated</strong> gateways. They are test
+                records and do not mean that money was received.
+            </div>
+            <th:block th:if="${d.payments.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty('No payment has been requested for this application.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:unless="${d.payments.isEmpty()}">
+                <table class="table vd-table align-middle mb-0" aria-labelledby="vd-pay-title">
+                    <thead><tr><th scope="col">Transaction</th><th scope="col" class="text-end">Amount</th><th scope="col">Status</th>
+                        <th scope="col">Channel</th><th scope="col">Reference</th><th scope="col">Confirmed</th></tr></thead>
+                    <tbody>
+                    <tr th:each="p : ${d.payments}" th:data-payment="${p.transactionCode}">
+                        <td><a th:href="@{/app/payments(q=${p.transactionCode})}" data-field="payment-link"><span class="vd-code" th:text="${p.transactionCode}">TXN</span></a>
+                            <div class="vd-cell-sub" th:text="'Requested ' + ${vh.dateTime(p.initiatedAt)}">When</div></td>
+                        <td class="text-end text-nowrap" th:text="${vh.money(p.amount, p.currency)}">INR</td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${ov.tone(p.status)}" th:text="${vh.label(p.status)}">Paid</span></td>
+                        <td><span th:text="${ov.provider(p.provider)}">Manual</span>
+                            <span class="vd-pill vd-tone-warning ms-1" th:if="${p.simulated}" data-field="simulated">Simulated</span>
+                            <div class="vd-cell-sub" th:text="${vh.label(p.method)}">NEFT</div></td>
+                        <td th:text="${p.reference ?: '—'}">REF</td>
+                        <td>
+                            <th:block th:if="${p.manual and p.confirmedByName != null}">
+                                <div th:text="'Received, confirmed by ' + ${p.confirmedByName}" data-field="confirmed-by">By</div>
+                                <div class="vd-cell-sub" th:text="${vh.dateTime(p.completedAt)}">When</div>
+                            </th:block>
+                            <th:block th:if="${!p.manual and p.completedAt != null}">
+                                <div class="vd-cell-sub" th:text="'Gateway callback ' + ${vh.dateTime(p.completedAt)}">When</div>
+                            </th:block>
+                            <span class="text-muted" th:if="${p.completedAt == null}">—</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </th:block>
+
+        <p class="vd-cell-sub mt-3 mb-0" th:if="${a.status.name() == 'PAYMENT_WAIVED'}" data-field="waived">
+            The payment for this application was waived by an authorized user; see the activity tab for the reason.
+        </p>
+    </section>
+
+    <!-- ============================ Provisioning ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'provisioning'}" data-panel="provisioning" aria-label="Provisioning"
+             th:with="pv=${d.provisioning}">
+        <div class="row g-4">
+            <div class="col-12 col-lg-6">
+                <h2 class="vd-card-title mb-3">Readiness</h2>
+                <ul class="vd-checklist" data-section="readiness">
+                    <li th:classappend="${a.stage.name() == 'READY_TO_PROVISION' or a.stage.name() == 'PROVISIONING' or a.stage.name() == 'NEEDS_ATTENTION' or a.status.name() == 'ACTIVE'} ? 'is-done'">Application approved</li>
+                    <li th:classappend="${pv.tenantCreated} ? 'is-done'" data-check="tenant">Tenant created</li>
+                    <li th:classappend="${pv.databaseReady} ? 'is-done'" data-check="database">Database created, migrated and initialized</li>
+                    <li th:classappend="${!d.admins.isEmpty()} ? 'is-done'" data-check="admin">School administrator created</li>
+                    <li th:classappend="${a.status.name() == 'ACTIVE'} ? 'is-done'" data-check="active">School and tenant active</li>
+                </ul>
+            </div>
+            <div class="col-12 col-lg-6">
+                <h2 class="vd-card-title mb-3">Tenant</h2>
+                <dl class="vd-dl" th:if="${pv.tenantCreated}">
+                    <div><dt>Tenant code</dt><dd><code th:text="${pv.tenantCode}">T</code></dd></div>
+                    <div><dt>Tenant status</dt><dd><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(pv.tenantStatus)}"
+                                                        th:text="${vh.label(pv.tenantStatus)}" data-field="tenant-status">Active</span></dd></div>
+                    <div><dt>Provisioning</dt><dd><span class="vd-pill" th:classappend="'vd-tone-' + ${ov.tone(pv.status)}"
+                                                       th:text="${pv.status != null ? vh.label(pv.status) : 'Not started'}" data-field="provisioning-status">Completed</span></dd></div>
+                    <div><dt>Last completed step</dt><dd th:text="${vh.label(pv.lastCompletedStep)}">Step</dd></div>
+                    <div th:if="${pv.status == 'FAILED'}"><dt>Stopped at</dt><dd th:text="${vh.label(pv.currentStep)}">Step</dd></div>
+                    <div><dt>Attempts</dt><dd th:text="${pv.attemptCount ?: '—'}">1</dd></div>
+                    <div><dt>Started</dt><dd th:text="${vh.dateTime(pv.startedAt)}">—</dd></div>
+                    <div><dt>Completed</dt><dd th:text="${vh.dateTime(pv.completedAt)}">—</dd></div>
+                </dl>
+                <p class="text-muted" th:unless="${pv.tenantCreated}">No tenant exists yet. It is created when provisioning starts.</p>
+            </div>
+        </div>
+
+        <h2 class="vd-card-title mt-4 mb-2" id="vd-admins">School administrators</h2>
+        <th:block th:if="${d.admins.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('No school administrator has been created yet.')}"></div>
+        </th:block>
+        <div class="table-responsive" th:unless="${d.admins.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-admins">
+                <thead><tr><th scope="col">Name</th><th scope="col">E-mail</th><th scope="col">Role</th><th scope="col">Status</th><th scope="col">Created</th></tr></thead>
+                <tbody>
+                <tr th:each="ad : ${d.admins}">
+                    <td><span class="vd-cell-title" th:text="${ad.fullName}">Name</span>
+                        <div class="vd-cell-sub" th:text="${ad.userCode}">USR</div></td>
+                    <td th:text="${ad.email}">mail</td>
+                    <td th:text="${vh.label(ad.role)}">Owner</td>
+                    <td th:text="${vh.label(ad.status)}">Active</td>
+                    <td class="vd-cell-sub" th:text="${vh.dateTime(ad.createdAt)}">When</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Activity ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'activity'}" data-panel="activity" aria-labelledby="vd-history">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-history">Activity and audit history</h2>
+            <span class="vd-card-meta" th:text="${d.activity.size()} + ' entries'">0 entries</span>
+        </div>
+        <th:block th:if="${d.activity.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('No activity has been recorded for this application.')}"></div>
+        </th:block>
+        <ul class="vd-activity" th:unless="${d.activity.isEmpty()}" data-section="history">
+            <li th:each="ev : ${d.activity}" th:data-activity="${ev.action}">
+                <span class="vd-activity-dot" aria-hidden="true"></span>
+                <div class="vd-activity-body">
+                    <div><span class="vd-cell-title" th:text="${ov.action(ev.action)}">Action</span>
+                        <span class="vd-cell-sub" th:text="'· ' + ${ov.actor(ev.actorName, ev.performerType)}">· Actor</span></div>
+                    <div class="vd-cell-sub" th:if="${ev.newStatus != null}"
+                         th:text="${ev.previousStatus != null ? ov.status(ev.previousStatus) + ' → ' : ''} + ${ov.status(ev.newStatus)}">From → To</div>
+                    <details class="vd-details" th:unless="${ev.details.isEmpty()}">
+                        <summary>Details</summary>
+                        <dl class="vd-dl mt-2">
+                            <div th:each="e : ${ev.details}"><dt th:text="${ov.detailLabel(e.key)}">Key</dt><dd th:text="${e.value}">Value</dd></div>
+                        </dl>
+                    </details>
+                </div>
+                <time class="vd-activity-time" th:datetime="${ev.at}" th:text="${vh.dateTime(ev.at)}">When</time>
+            </li>
+        </ul>
+    </section>
+
+    <!-- ============================ Action dialogs ============================ -->
+    <!-- Verify -->
+    <div class="modal fade" tabindex="-1" id="vd-act-VERIFY" aria-labelledby="vd-act-VERIFY-t" aria-hidden="true" th:if="${actionKeys.contains('VERIFY')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/verify(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-VERIFY-t">Verify application?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>Confirm that the school's details and documents have been checked. The school moves on to plan selection.</p>
+                    <label class="form-label" for="vd-verify-notes">Notes (optional)</label>
+                    <textarea class="form-control" id="vd-verify-notes" name="notes" rows="3" maxlength="1000"></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Verifying">Verify application</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Request information -->
+    <div class="modal fade" tabindex="-1" id="vd-act-REQUEST_INFO" aria-labelledby="vd-act-REQUEST_INFO-t" aria-hidden="true" th:if="${actionKeys.contains('REQUEST_INFO')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/request-info(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-REQUEST_INFO-t">Request more information?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <label class="form-label" for="vd-info-notes">What must the school provide? (required)</label>
+                    <textarea class="form-control" id="vd-info-notes" name="notes" rows="4" maxlength="1000" required></textarea>
+                    <div class="invalid-feedback">Describe what is missing.</div>
+                    <div class="form-text">Recorded in the application's activity history.</div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Sending">Request information</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Reject -->
+    <div class="modal fade" tabindex="-1" id="vd-act-REJECT" aria-labelledby="vd-act-REJECT-t" aria-hidden="true" th:if="${actionKeys.contains('REJECT')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/reject(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-REJECT-t">Reject application?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>Rejection is final: the application cannot be resumed.</p>
+                    <p class="vd-alert vd-alert-warning" th:if="${a.stage.name() == 'AWAITING_APPROVAL' or a.stage.name() == 'READY_TO_PROVISION'}">
+                        A payment may already have been settled for this application. Rejecting it does not refund anything.</p>
+                    <label class="form-label" for="vd-reject-reason">Reason (required)</label>
+                    <textarea class="form-control" id="vd-reject-reason" name="reason" rows="3" maxlength="1000" required></textarea>
+                    <div class="invalid-feedback">Please give a reason.</div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" data-loading-text="Rejecting">Reject application</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Select plan -->
+    <div class="modal fade" tabindex="-1" id="vd-act-SELECT_PLAN" aria-labelledby="vd-act-SELECT_PLAN-t" aria-hidden="true" th:if="${actionKeys.contains('SELECT_PLAN')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/plan(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-SELECT_PLAN-t">Select a plan</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <th:block th:if="${plans.isEmpty()}">
+                        <p class="mb-0">No active plans are available for this school. Publish a plan first.</p>
+                    </th:block>
+                    <th:block th:unless="${plans.isEmpty()}">
+                        <label class="form-label" for="vd-plan-id">Plan (required)</label>
+                        <select class="form-select" id="vd-plan-id" name="planId" required>
+                            <option value="">Choose a plan</option>
+                            <option th:each="pl : ${plans}" th:value="${pl.id}"
+                                    th:text="${pl.name} + ' (' + ${pl.planCode} + ') — ' + ${vh.money(pl.basePrice, pl.currency)} + ' / ' + ${vh.label(pl.billingCycle)} + (${pl.custom} ? ' · custom plan' : '')">Plan</option>
+                        </select>
+                        <div class="invalid-feedback">Choose a plan.</div>
+                        <div class="form-text">The plan's price and terms are copied into a subscription for this school. Discounts are set through the subscription API.</div>
+                    </th:block>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Saving" th:disabled="${plans.isEmpty()}">Select plan</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Request offline payment -->
+    <div class="modal fade" tabindex="-1" id="vd-act-REQUEST_MANUAL_PAYMENT" aria-labelledby="vd-act-RMP-t" aria-hidden="true" th:if="${actionKeys.contains('REQUEST_MANUAL_PAYMENT')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/payment/request(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-RMP-t">Request offline payment</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>Opens a payment for the selected plan's total. Nothing is recorded as received until you confirm it.</p>
+                    <label class="form-label" for="vd-rmp-method">Expected payment method (required)</label>
+                    <select class="form-select" id="vd-rmp-method" name="method" required>
+                        <option value="">Choose a method</option>
+                        <option th:each="m : ${paymentMethods}" th:value="${m.name()}" th:text="${vh.label(m)}">NEFT</option>
+                    </select>
+                    <div class="invalid-feedback">Choose a method.</div>
+                    <label class="form-label mt-3" for="vd-rmp-notes">Notes (optional)</label>
+                    <textarea class="form-control" id="vd-rmp-notes" name="notes" rows="2" maxlength="1000"></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Requesting">Request payment</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Confirm offline payment -->
+    <div class="modal fade" tabindex="-1" id="vd-act-CONFIRM_MANUAL_PAYMENT" aria-labelledby="vd-act-CMP-t" aria-hidden="true" th:if="${actionKeys.contains('CONFIRM_MANUAL_PAYMENT')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/payment/confirm(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-CMP-t">Confirm payment received?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>Only confirm once the money is in the account. The confirmation is recorded under your name.</p>
+                    <label class="form-label" for="vd-cmp-method">Payment method (required)</label>
+                    <select class="form-select" id="vd-cmp-method" name="method" required>
+                        <option value="">Choose a method</option>
+                        <option th:each="m : ${paymentMethods}" th:value="${m.name()}" th:text="${vh.label(m)}">NEFT</option>
+                    </select>
+                    <div class="invalid-feedback">Choose a method.</div>
+                    <label class="form-label mt-3" for="vd-cmp-ref">Bank reference / UTR / cheque no. (required)</label>
+                    <input class="form-control" id="vd-cmp-ref" name="reference" maxlength="100" required autocomplete="off">
+                    <div class="invalid-feedback">Enter the reference.</div>
+                    <label class="form-label mt-3" for="vd-cmp-notes">Notes (optional)</label>
+                    <textarea class="form-control" id="vd-cmp-notes" name="notes" rows="2" maxlength="1000"></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Recording">Confirm received</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Waive payment -->
+    <div class="modal fade" tabindex="-1" id="vd-act-WAIVE_PAYMENT" aria-labelledby="vd-act-WAIVE-t" aria-hidden="true" th:if="${actionKeys.contains('WAIVE_PAYMENT')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/payment/waive(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-WAIVE-t">Waive the payment?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>The school continues to approval without paying. The waiver is recorded under your name.</p>
+                    <label class="form-label" for="vd-waive-reason">Reason (required)</label>
+                    <textarea class="form-control" id="vd-waive-reason" name="reason" rows="3" maxlength="1000" required></textarea>
+                    <div class="invalid-feedback">Please give a reason.</div>
+                    <label class="form-label mt-3" for="vd-waive-ref">Reference (optional, e.g. contract no.)</label>
+                    <input class="form-control" id="vd-waive-ref" name="reference" maxlength="100" autocomplete="off">
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Waiving">Waive payment</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Approve -->
+    <div class="modal fade" tabindex="-1" id="vd-act-APPROVE" aria-labelledby="vd-act-APPROVE-t" aria-hidden="true" th:if="${actionKeys.contains('APPROVE')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/approve(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-APPROVE-t">Approve application?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>The application becomes ready for tenant provisioning.</p>
+                    <label class="form-label" for="vd-approve-notes">Notes (optional)</label>
+                    <textarea class="form-control" id="vd-approve-notes" name="notes" rows="2" maxlength="1000"></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Approving">Approve</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Provision / retry -->
+    <th:block th:each="pa : ${actionList}" th:if="${pa.name() == 'PROVISION' or pa.name() == 'RETRY_PROVISIONING'}">
+        <div class="modal fade" tabindex="-1" th:id="'vd-act-' + ${pa.name()}" th:attr="aria-labelledby='vd-act-' + ${pa.name()} + '-t'"
+             aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/provision(c=${a.onboardingCode})}">
+                    <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-act-' + ${pa.name()} + '-t'"
+                                                  th:text="${pa.label()} + '?'">Provision?</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body">
+                        <p>Creates the school's tenant database, runs its migrations and initial data. This can take a minute;
+                            keep this page open. The school is not activated by this step.</p>
+                        <p class="mb-0" th:if="${pa.name() == 'RETRY_PROVISIONING'}">The retry resumes after the last step that completed.</p>
+                    </div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn btn-primary" data-loading-text="Provisioning, please wait" th:text="${pa.label()}">Provision</button></div>
+                </form>
+            </div>
+        </div>
+    </th:block>
+    <!-- Create administrator -->
+    <div class="modal fade" tabindex="-1" id="vd-act-CREATE_ADMIN" aria-labelledby="vd-act-ADMIN-t" aria-hidden="true" th:if="${actionKeys.contains('CREATE_ADMIN')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/admin(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-ADMIN-t">Create school administrator</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>A temporary password is generated and shown to you once.</p>
+                    <div class="row g-3">
+                        <div class="col-12 col-sm-6"><label class="form-label" for="vd-adm-first">First name (required)</label>
+                            <input class="form-control" id="vd-adm-first" name="firstName" maxlength="100" required autocomplete="off">
+                            <div class="invalid-feedback">Enter a first name.</div></div>
+                        <div class="col-12 col-sm-6"><label class="form-label" for="vd-adm-last">Last name</label>
+                            <input class="form-control" id="vd-adm-last" name="lastName" maxlength="100" autocomplete="off"></div>
+                        <div class="col-12"><label class="form-label" for="vd-adm-email">E-mail (required)</label>
+                            <input class="form-control" id="vd-adm-email" name="email" type="email" maxlength="254" required autocomplete="off"
+                                   th:value="${adminEmailDefault}">
+                            <div class="invalid-feedback">Enter a valid e-mail address.</div></div>
+                        <div class="col-12 col-sm-6"><label class="form-label" for="vd-adm-phone">Phone</label>
+                            <input class="form-control" id="vd-adm-phone" name="phone" type="tel" maxlength="20" pattern="\+?[0-9 ()\-]{7,20}" autocomplete="off">
+                            <div class="invalid-feedback">Enter a valid phone number.</div></div>
+                        <div class="col-12 col-sm-6"><label class="form-label" for="vd-adm-role">Role</label>
+                            <select class="form-select" id="vd-adm-role" name="role">
+                                <option th:each="r : ${adminRoles}" th:value="${r.name()}" th:text="${vh.label(r)}">Owner</option>
+                            </select></div>
+                    </div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Creating">Create administrator</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Activate -->
+    <div class="modal fade" tabindex="-1" id="vd-act-ACTIVATE" aria-labelledby="vd-act-ACTIVATE-t" aria-hidden="true" th:if="${actionKeys.contains('ACTIVATE')}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/onboarding/{c}/activate(c=${a.onboardingCode})}" novalidate data-vd-validate>
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-act-ACTIVATE-t">Activate the school?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>The school and its tenant become active and its administrator can sign in.</p>
+                    <label class="form-label" for="vd-act-notes">Notes (optional)</label>
+                    <textarea class="form-control" id="vd-act-notes" name="notes" rows="2" maxlength="1000"></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Activating">Activate school</button></div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

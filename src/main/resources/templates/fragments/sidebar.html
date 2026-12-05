@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Sidebar. Desktop (lg+): fixed column, can be collapsed to icons. Tablet and mobile: off-canvas panel.
+  The menu comes from ${shell.navigation}, already filtered on the server by the user's DB permissions
+  (see com.vidya.web.layout.WebNavigation).
+-->
+<div th:fragment="sidebar" class="vd-sidebar-wrap">
+    <aside id="vdSidebar" class="vd-sidebar offcanvas-lg offcanvas-start" tabindex="-1" aria-labelledby="vdSidebarLabel">
+
+        <div class="offcanvas-header vd-sidebar-mobile-header">
+            <a class="vd-brand" th:href="@{/app}" id="vdSidebarLabel">
+                <span class="vd-brand-mark" aria-hidden="true">V</span>
+                <span>Vidya</span>
+            </a>
+            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" data-bs-target="#vdSidebar"
+                    aria-label="Close menu"></button>
+        </div>
+
+        <div class="offcanvas-body vd-sidebar-body">
+            <div class="vd-workspace" th:title="${shell.workspaceName}">
+                <span class="vd-workspace-mark" aria-hidden="true"
+                      th:text="${#strings.toUpperCase(#strings.substring(shell.workspaceName, 0, 1))}">S</span>
+                <span class="vd-workspace-text vd-hide-collapsed">
+                    <span class="vd-workspace-name" th:text="${shell.workspaceName}">Workspace</span>
+                    <span class="vd-workspace-type" th:text="${shell.workspaceType}">Type</span>
+                </span>
+            </div>
+
+            <nav class="vd-nav" aria-label="Main">
+                <div class="vd-nav-section" th:each="section : ${shell.navigation}" th:data-section="${section.title}">
+                    <div class="vd-nav-heading" th:text="${section.title}">Overview</div>
+                    <ul class="vd-nav-list">
+                        <li th:each="item : ${section.items}"
+                            th:with="active=${page != null and page.activeNav == item.key}">
+                            <a th:if="${item.available()}" th:href="@{${item.href}}"
+                               class="vd-nav-link" th:classappend="${active} ? 'active'"
+                               th:aria-current="${active} ? 'page' : null"
+                               th:title="${item.label}" th:data-nav="${item.key}">
+                                <svg th:replace="~{fragments/icons :: icon(${item.icon})}"></svg>
+                                <span class="vd-nav-label" th:text="${item.label}">Home</span>
+                            </a>
+                            <span th:unless="${item.available()}" class="vd-nav-link is-soon" aria-disabled="true"
+                                  th:title="${item.label} + ' (coming soon)'" th:data-nav="${item.key}">
+                                <svg th:replace="~{fragments/icons :: icon(${item.icon})}"></svg>
+                                <span class="vd-nav-label" th:text="${item.label}">Module</span>
+                                <span class="vd-soon">Soon</span>
+                            </span>
+                        </li>
+                    </ul>
+                </div>
+            </nav>
+
+            <div class="vd-sidebar-footer">
+                <form th:action="@{/logout}" method="post" class="m-0">
+                    <button type="submit" class="vd-nav-link vd-nav-button" title="Sign out">
+                        <svg th:replace="~{fragments/icons :: icon('log-out')}"></svg>
+                        <span class="vd-nav-label">Sign out</span>
+                    </button>
+                </form>
+            </div>
+        </div>
+    </aside>
+
+    <button type="button" class="vd-collapse-btn" data-vd-sidebar-collapse
+            aria-controls="vdSidebar" aria-expanded="true" aria-label="Collapse sidebar">
+        <svg th:replace="~{fragments/icons :: icon('chevron-left')}"></svg>
+    </button>
+</div>
+</body>
+</html>

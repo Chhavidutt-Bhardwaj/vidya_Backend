@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Top bar: menu button (tablet/mobile), brand, current workspace, profile menu. -->
+<header th:fragment="topbar" class="vd-topbar">
+    <button type="button" class="vd-icon-btn d-lg-none" data-bs-toggle="offcanvas" data-bs-target="#vdSidebar"
+            aria-controls="vdSidebar" aria-label="Open menu">
+        <svg th:replace="~{fragments/icons :: icon('menu')}"></svg>
+    </button>
+
+    <a class="vd-brand" th:href="@{/app}">
+        <span class="vd-brand-mark" aria-hidden="true">V</span>
+        <span class="vd-brand-name">Vidya</span>
+    </a>
+
+    <span class="vd-topbar-divider d-none d-md-block" aria-hidden="true"></span>
+
+    <div class="vd-workspace-chip d-none d-md-inline-flex" th:title="${shell.workspaceType}">
+        <span class="vd-workspace-chip-icon"><svg th:replace="~{fragments/icons :: icon('grid')}"></svg></span>
+        <span class="vd-workspace-chip-name" th:text="${shell.workspaceName}">Workspace</span>
+    </div>
+
+    <div class="vd-topbar-end">
+        <div th:replace="~{fragments/topbar :: profileMenu}"></div>
+    </div>
+</header>
+
+<!-- Profile menu: who is signed in, and sign out (POST /logout with the CSRF field Thymeleaf adds). -->
+<div th:fragment="profileMenu" class="dropdown">
+    <button class="vd-profile-btn" type="button" data-bs-toggle="dropdown" aria-expanded="false"
+            aria-label="Account menu">
+        <span class="vd-avatar" aria-hidden="true" th:text="${shell.initials}">AR</span>
+        <span class="vd-profile-text d-none d-sm-flex">
+            <span class="vd-profile-name" th:text="${shell.displayName}">User name</span>
+            <span class="vd-profile-role" th:text="${shell.roleLabel}">Role</span>
+        </span>
+        <span class="vd-profile-caret d-none d-sm-inline-flex"><svg th:replace="~{fragments/icons :: icon('chevron-down')}"></svg></span>
+    </button>
+    <div class="dropdown-menu dropdown-menu-end vd-profile-menu">
+        <div class="vd-profile-summary">
+            <span class="vd-avatar vd-avatar-lg" aria-hidden="true" th:text="${shell.initials}">AR</span>
+            <div class="vd-profile-summary-text">
+                <div class="vd-profile-name" th:text="${shell.displayName}">User name</div>
+                <div class="vd-profile-email" th:text="${shell.email}">user@example.com</div>
+                <span class="vd-badge mt-2" th:text="${shell.roleLabel}">Role</span>
+            </div>
+        </div>
+        <div class="vd-profile-workspace">
+            <span class="vd-info-label">Workspace</span>
+            <span class="vd-info-value" th:text="${shell.workspaceName}">Workspace</span>
+        </div>
+        <div class="dropdown-divider"></div>
+        <form th:action="@{/logout}" method="post" class="m-0">
+            <button type="submit" class="dropdown-item vd-signout">
+                <svg th:replace="~{fragments/icons :: icon('log-out')}"></svg>
+                <span>Sign out</span>
+            </button>
+        </form>
+    </div>
+</div>
+</body>
+</html>

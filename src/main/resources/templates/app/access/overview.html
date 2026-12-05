@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Roles & access overview (/app/access). Every number is a database count
+  (com.vidya.web.app.access.AccessWebController#overview); recent activity comes from audit_log.
+-->
+<main class="vd-content vd-access">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+    <nav th:replace="~{app/access/nav :: tabs('overview')}"></nav>
+
+    <section class="vd-card vd-card-pad" th:if="${overview == null}" aria-label="Overview" data-section="overview-error">
+        <div th:replace="~{fragments/states :: error}"></div>
+    </section>
+
+    <th:block th:if="${overview != null}">
+        <section class="vd-kpi-grid vd-kpi-grid-5" aria-label="Access summary">
+            <a class="vd-card vd-kpi vd-kpi-link vd-tone-primary" th:href="@{/app/access/roles}" data-kpi="roles">
+                <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('shield')}"></svg></span>
+                <div class="vd-kpi-body"><div class="vd-kpi-label">Roles</div>
+                    <div class="vd-kpi-value" th:text="${overview.roles}">0</div>
+                    <div class="vd-kpi-hint" th:text="${overview.activeRoles} + ' active'">0 active</div></div>
+            </a>
+            <a class="vd-card vd-kpi vd-kpi-link vd-tone-primary" th:href="@{/app/access/permissions}" data-kpi="permissions">
+                <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('lock')}"></svg></span>
+                <div class="vd-kpi-body"><div class="vd-kpi-label">Permissions</div>
+                    <div class="vd-kpi-value" th:text="${overview.permissions}">0</div>
+                    <div class="vd-kpi-hint" th:text="${overview.activePermissions} + ' active'">0 active</div></div>
+            </a>
+            <a class="vd-card vd-kpi vd-kpi-link vd-tone-success" th:href="@{/app/access/users}" data-kpi="users-with-roles">
+                <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('users')}"></svg></span>
+                <div class="vd-kpi-body"><div class="vd-kpi-label">Accounts with assigned roles</div>
+                    <div class="vd-kpi-value" th:text="${overview.usersWithRoles}">0</div>
+                    <div class="vd-kpi-hint">Platform and community</div></div>
+            </a>
+            <a class="vd-card vd-kpi vd-kpi-link vd-tone-warning" th:href="@{/app/access/overrides}" data-kpi="overrides">
+                <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('settings')}"></svg></span>
+                <div class="vd-kpi-body"><div class="vd-kpi-label">Permission overrides</div>
+                    <div class="vd-kpi-value" th:text="${overview.overrides}">0</div>
+                    <div class="vd-kpi-hint" th:text="${overview.grantOverrides} + ' grant · ' + ${overview.denyOverrides} + ' deny'">0</div></div>
+            </a>
+            <a class="vd-card vd-kpi vd-kpi-link vd-tone-danger" th:href="@{/app/access/overrides(effect='DENY')}" data-kpi="denials">
+                <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('x')}"></svg></span>
+                <div class="vd-kpi-body"><div class="vd-kpi-label">Denials</div>
+                    <div class="vd-kpi-value" th:text="${overview.denyOverrides}">0</div>
+                    <div class="vd-kpi-hint">Remove a permission from one account</div></div>
+            </a>
+        </section>
+
+        <section class="vd-card vd-card-pad" aria-labelledby="vd-access-recent">
+            <div class="vd-card-head vd-card-head-row">
+                <h2 class="vd-card-title" id="vd-access-recent">Recent access changes</h2>
+                <span class="vd-card-meta">Most recent 15</span>
+            </div>
+            <th:block th:if="${overview.recent.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty('No access changes have been recorded yet.')}"></div>
+            </th:block>
+            <ul class="vd-activity" th:unless="${overview.recent.isEmpty()}" data-section="recent-activity">
+                <li th:each="a : ${overview.recent}" th:data-activity="${a.kind}">
+                    <span class="vd-activity-dot" aria-hidden="true"></span>
+                    <div class="vd-activity-body">
+                        <div>
+                            <span class="vd-cell-sub" th:text="${av.activityKind(a.kind)} + ':'">Role:</span>
+                            <a class="vd-cell-title" th:if="${a.roleCode != null}" th:href="@{/app/access/roles/{c}(c=${a.roleCode})}" th:text="${a.subject}">Subject</a>
+                            <a class="vd-cell-title" th:if="${a.roleCode == null and a.userCode != null}" th:href="@{/app/access/users/{c}(c=${a.userCode})}" th:text="${a.subject}">Subject</a>
+                            <span class="vd-cell-title" th:if="${a.roleCode == null and a.userCode == null}" th:text="${a.subject}">Subject</span>
+                            <span class="vd-cell-sub" th:text="'· ' + ${av.auditAction(a.action)} + ' by ' + ${a.actorName}">· Changed by</span>
+                        </div>
+                        <div class="vd-cell-sub" th:unless="${a.details.isEmpty()}">
+                            <span th:each="d, it : ${a.details}" th:text="${av.auditKey(d.key)} + ': ' + ${av.auditValue(d.key, d.value)} + (${it.last} ? '' : ' · ')">k: v</span>
+                        </div>
+                    </div>
+                    <time class="vd-activity-time" th:datetime="${a.at}" th:text="${vh.dateTime(a.at)}">When</time>
+                </li>
+            </ul>
+        </section>
+    </th:block>
+</main>
+</body>
+</html>

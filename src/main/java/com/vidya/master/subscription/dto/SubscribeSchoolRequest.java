@@ -24,5 +24,16 @@ public record SubscribeSchoolRequest(
 
         boolean autoRenew,
 
-        boolean isTrial
-) {}
+        boolean isTrial,
+
+        /** Why a discount is given; required when {@code discountAmount} is above zero. */
+        @jakarta.validation.constraints.Size(max = 500, message = "Discount reason can have at most 500 characters")
+        String discountReason
+) {
+
+    /** A request without a discount reason (no discount, or callers that predate the reason). */
+    public SubscribeSchoolRequest(UUID schoolId, UUID planId, BillingCycle billingCycle, BigDecimal discountAmount,
+                                  boolean autoRenew, boolean isTrial) {
+        this(schoolId, planId, billingCycle, discountAmount, autoRenew, isTrial, null);
+    }
+}

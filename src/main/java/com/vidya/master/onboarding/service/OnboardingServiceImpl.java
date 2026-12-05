@@ -313,6 +313,12 @@ public class OnboardingServiceImpl implements OnboardingService {
             throw new InvalidStateTransitionException("SchoolOnboarding", onboarding.getStatus().name(), "VERIFIED");
         }
 
+        // Asking again for information that was already requested would only repeat the audit entry.
+        if (!request.verified() && onboarding.getStatus() == OnboardingStatus.VERIFICATION_PENDING) {
+            throw new InvalidStateTransitionException("SchoolOnboarding", onboarding.getStatus().name(),
+                    OnboardingStatus.VERIFICATION_PENDING.name());
+        }
+
         String prevStatus = onboarding.getStatus().name();
         OnboardingStatus newStatus = request.verified() ? OnboardingStatus.VERIFIED : OnboardingStatus.VERIFICATION_PENDING;
         onboarding.getStatus().validateTransitionTo(newStatus);

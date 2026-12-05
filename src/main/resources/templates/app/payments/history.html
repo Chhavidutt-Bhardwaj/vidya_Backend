@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Payment history of one subscription (R4) or onboarding application (R5): /app/payments/reports/subscriptions/{id} and
+  /app/payments/reports/onboarding/{code}. Read only. Model: h (PaymentHistory), gatewaysLive.
+-->
+<main class="vd-content vd-access vd-plans vd-subs vd-payments">
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-hist-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-hist-title">Payments</h2>
+            <span class="vd-card-meta" th:text="${h.lines.size()} + (${h.lines.size() == 1} ? ' payment' : ' payments')">0 payments</span>
+        </div>
+        <p class="vd-cell-sub" data-field="link">
+            <span th:text="${h.kind == 'subscription'} ? 'Subscription' : 'Onboarding application'">Subscription</span>
+            <a th:if="${h.kind == 'subscription'}" th:href="@{/app/subscriptions/{id}(id=${h.linkId})}" th:text="${h.code}">SUB</a>
+            <a th:if="${h.kind == 'onboarding'}" th:href="@{/app/onboarding/{c}(c=${h.code})}" th:text="${h.code}">ONB</a>
+            is <span th:text="${vh.label(h.status)}">status</span><th:block th:if="${h.school != null and h.school.code != null}">;
+            school <a th:href="@{/app/schools/{c}(c=${h.school.code})}" th:text="${h.school.name}">School</a></th:block>.
+        </p>
+        <th:block th:if="${h.lines.isEmpty()}"><div th:replace="~{fragments/states :: empty('No payment is linked to it.')}"></div></th:block>
+        <div class="table-responsive" th:unless="${h.lines.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" data-section="history">
+                <caption class="visually-hidden">Payment history</caption>
+                <thead><tr>
+                    <th scope="col">Transaction</th><th scope="col" class="text-end">Amount</th><th scope="col">Status</th>
+                    <th scope="col">Provider</th><th scope="col">Initiated</th><th scope="col">Completed</th><th scope="col">Refunded</th>
+                </tr></thead>
+                <tbody>
+                <tr th:each="l : ${h.lines}" th:data-payment="${l.transactionCode}">
+                    <td><a class="vd-cell-title" th:href="@{/app/payments/{id}(id=${l.paymentId})}" th:text="${l.transactionCode}" data-field="detail-link">TXN</a></td>
+                    <td class="text-end text-nowrap" th:text="${vh.money(l.amount, l.currency)}">0</td>
+                    <td><span class="vd-pill" th:classappend="'vd-tone-' + ${sv.paymentTone(l.status)}" th:text="${vh.label(l.status)}" data-field="status">Status</span></td>
+                    <td><span th:text="${vh.label(l.provider)}">Manual</span>
+                        <span class="vd-pill vd-tone-warning ms-1" th:unless="${l.actual}" data-field="simulated">Simulated</span></td>
+                    <td class="vd-cell-sub" th:text="${vh.dateTime(l.initiatedAt)}">when</td>
+                    <td class="vd-cell-sub" th:text="${vh.dateTime(l.completedAt)}">when</td>
+                    <td class="vd-cell-sub" th:text="${vh.dateTime(l.refundedAt)}" data-field="refunded-at">—</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

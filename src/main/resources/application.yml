@@ -1,5 +1,13 @@
 server:
   port: ${SERVER_PORT:8085}
+  # Session cookie of the web UI (/login, /app/**). The REST API does not use it.
+  servlet:
+    session:
+      cookie:
+        http-only: true
+        same-site: lax
+        # Set VIDYA_SESSION_COOKIE_SECURE=true when the site is served over HTTPS.
+        secure: ${VIDYA_SESSION_COOKIE_SECURE:false}
 
 spring:
   application:
@@ -41,6 +49,22 @@ spring:
 vidya:
   school:
     timezone: ${VIDYA_SCHOOL_TIMEZONE:Asia/Kolkata}
+
+  # One-time creation of the FIRST Super Admin (see com.vidya.security.init.SuperUserDataInitializer
+  # and docs/security/DEFAULT_CREDENTIALS_RUNBOOK.md). OFF in every profile. It runs at most once per
+  # database, never modifies existing accounts, and has no default credentials: set the email and
+  # password only through the environment, then remove them after the first start.
+  bootstrap:
+    super-admin:
+      enabled: ${VIDYA_BOOTSTRAP_SUPER_ADMIN_ENABLED:false}
+      email: ${VIDYA_BOOTSTRAP_SUPER_ADMIN_EMAIL:}
+      password: ${VIDYA_BOOTSTRAP_SUPER_ADMIN_PASSWORD:}
+
+  # Web UI (/login, /app/**). Signed-out after this much inactivity; the linked user_session row
+  # expires at the same time (see com.vidya.web.security.WebSessionManager).
+  web:
+    session:
+      idle-timeout: ${VIDYA_WEB_SESSION_IDLE_TIMEOUT:PT60M}
 
   # Parent engagement: daily activity report + notification outbox (see tenantdata/engagement/PARENT_ENGAGEMENT.md)
   engagement:

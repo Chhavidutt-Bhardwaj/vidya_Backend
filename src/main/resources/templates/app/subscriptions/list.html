@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  School subscription directory (/app/subscriptions): every subscription row; search, filters, date reports, sorting
+  and paging run in the database. Date reports are report-only: nothing is expired, ended or suspended because of
+  them. Schools holding more than one current subscription are listed for review; nothing is changed automatically.
+-->
+<main class="vd-content vd-access vd-plans vd-subs">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-kpis" aria-label="Subscriptions by status" th:if="${overview != null}" data-section="subscription-counts">
+        <a class="vd-kpi" th:href="@{/app/subscriptions}" data-kpi="ALL">
+            <div class="vd-kpi-label">All subscriptions</div><div class="vd-kpi-value" th:text="${overview.total()}">0</div></a>
+        <a class="vd-kpi" th:each="s : ${statuses}" th:href="@{/app/subscriptions(status=${s.name()})}" th:data-kpi="${s.name()}">
+            <div class="vd-kpi-label" th:text="${sv.status(s)}">Status</div>
+            <div class="vd-kpi-value" th:text="${overview.count(s)}">0</div></a>
+    </section>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-sub-reports" th:if="${overview != null}" data-section="date-reports">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-sub-reports">Date reports</h2>
+            <span class="vd-card-meta">Report only. No subscription is expired, ended or suspended automatically.</span>
+        </div>
+        <div class="vd-report-links">
+            <a class="vd-report-link" th:href="@{/app/subscriptions(report='PAST_END')}" data-report="PAST_END">
+                <span class="vd-kpi-value" th:text="${overview.pastEnd}">0</span><span>current, past their end date</span></a>
+            <a class="vd-report-link" th:href="@{/app/subscriptions(report='TRIAL_ENDED')}" data-report="TRIAL_ENDED">
+                <span class="vd-kpi-value" th:text="${overview.trialEnded}">0</span><span>trials past their trial end date</span></a>
+            <a class="vd-report-link" th:href="@{/app/subscriptions(report='ENDING_SOON')}" data-report="ENDING_SOON">
+                <span class="vd-kpi-value" th:text="${overview.endingSoon}">0</span><span>current, ending within 30 days</span></a>
+        </div>
+    </section>
+
+    <section class="vd-card vd-card-pad vd-notice-card" aria-labelledby="vd-sub-dups" th:if="${!duplicates.isEmpty()}" data-section="duplicates">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-sub-dups" th:text="${duplicates.size()} + (${duplicates.size() == 1} ? ' school has' : ' schools have') + ' more than one current subscription'">Duplicates</h2>
+        </div>
+        <p class="vd-cell-sub">These existed before the one-current-subscription rule. They are shown for review and are not changed automatically.
+            The school cannot get another subscription, a renewal or a plan change until only one remains (cancel the extra ones from their pages).</p>
+        <div class="table-responsive">
+            <table class="table vd-table align-middle mb-0">
+                <caption class="visually-hidden">Schools with several current subscriptions</caption>
+                <thead><tr><th scope="col">School</th><th scope="col">Current subscriptions</th></tr></thead>
+                <tbody>
+                <tr th:each="dup : ${duplicates}" th:data-duplicate="${dup.school.code}">
+                    <td><span class="vd-cell-title" th:text="${dup.school.name}">School</span>
+                        <div class="vd-cell-sub"><code th:text="${dup.school.code}">CODE</code></div></td>
+                    <td><ul class="list-unstyled mb-0">
+                        <li th:each="r : ${dup.subscriptions}"><a th:href="@{/app/subscriptions/{id}(id=${r.id})}" th:text="${r.code}">SUB</a>
+                            <span class="vd-cell-sub" th:text="'· ' + ${r.planCode} + ' v' + ${r.planVersion} + ' · ' + ${sv.status(r.status)} + ' · started ' + ${vh.date(r.startDate)}">· plan</span></li>
+                    </ul></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-subs-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-subs-title">Subscriptions</h2>
+            <span class="vd-card-meta" th:if="${rows != null}"
+                  th:text="${rows.totalElements} + (${rows.totalElements == 1} ? ' subscription' : ' subscriptions') + (${query.filtered()} ? ' match' : '')">0 subscriptions</span>
+            <div class="ms-auto d-flex flex-wrap gap-2" th:if="${canManage}">
+                <a class="btn btn-primary btn-sm" th:href="@{/app/subscriptions/new}" data-action="create-subscription">New subscription</a>
+            </div>
+        </div>
+
+        <form class="vd-filters" method="get" th:action="@{/app/subscriptions}" role="search" aria-label="Search and filter subscriptions" data-vd-autosubmit>
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100"
+                       placeholder="School name, school code or subscription code" th:value="${query.q}" data-vd-focus autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-status">Status</label>
+                <select id="vd-status" name="status" class="form-select">
+                    <option value="">All statuses</option>
+                    <option th:each="s : ${statuses}" th:value="${s.name()}" th:text="${sv.status(s)}" th:selected="${query.filter('status') == s.name()}">Status</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-plan">Plan</label>
+                <select id="vd-plan" name="plan" class="form-select">
+                    <option value="">All plans</option>
+                    <option th:each="c : ${planCodes}" th:value="${c}" th:text="${c}" th:selected="${query.filter('plan') == c}">PLAN</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-cycle">Billing period</label>
+                <select id="vd-cycle" name="cycle" class="form-select">
+                    <option value="">All billing periods</option>
+                    <option th:each="c : ${cycles}" th:value="${c.name()}" th:text="${pv.cycle(c)}" th:selected="${query.filter('cycle') == c.name()}">Monthly</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-report">Date report</label>
+                <select id="vd-report" name="report" class="form-select">
+                    <option value="">Any dates</option>
+                    <option th:each="r : ${reports}" th:value="${r.name()}" th:text="${sv.report(r)}" th:selected="${query.filter('report') == r.name()}">Report</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'" th:selected="${query.size() == n}">20</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort()}" th:unless="${query.sortDefault()}">
+            <input type="hidden" name="dir" th:value="${query.dir()}" th:unless="${query.sortDefault()}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary" data-loading-text="Searching">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/subscriptions}" th:if="${query.filtered()}" data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty(${query.filtered()} ? 'No subscriptions match these filters.' : 'No school has a subscription yet.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="visually-hidden">School subscriptions</caption>
+                    <thead><tr>
+                        <th scope="col" th:aria-sort="${query.ariaSort('code')}"><a class="vd-sort" th:href="@{${query.sortUrl('code')}}" th:classappend="${query.sort() == 'code'} ? 'is-sorted'">Subscription</a></th>
+                        <th scope="col">School</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('plan')}"><a class="vd-sort" th:href="@{${query.sortUrl('plan')}}" th:classappend="${query.sort() == 'plan'} ? 'is-sorted'">Plan</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('status')}"><a class="vd-sort" th:href="@{${query.sortUrl('status')}}" th:classappend="${query.sort() == 'status'} ? 'is-sorted'">Status</a></th>
+                        <th scope="col" class="text-end" th:aria-sort="${query.ariaSort('amount')}"><a class="vd-sort" th:href="@{${query.sortUrl('amount')}}" th:classappend="${query.sort() == 'amount'} ? 'is-sorted'">Total</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('start')}"><a class="vd-sort" th:href="@{${query.sortUrl('start')}}" th:classappend="${query.sort() == 'start'} ? 'is-sorted'">Start</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('end')}"><a class="vd-sort" th:href="@{${query.sortUrl('end')}}" th:classappend="${query.sort() == 'end'} ? 'is-sorted'">End</a></th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${rows.content}" th:data-subscription="${r.code}" class="vd-row-link" th:data-href="@{/app/subscriptions/{id}(id=${r.id})}">
+                        <td><a class="vd-cell-title" th:href="@{/app/subscriptions/{id}(id=${r.id})}" th:text="${r.code}">SUB</a>
+                            <div class="vd-cell-sub" th:text="${pv.cycle(r.cycle)} + (${r.autoRenew} ? ' · auto-renew' : '')">Monthly</div></td>
+                        <td><span th:text="${r.schoolName != null} ? ${r.schoolName} : 'Unknown school'">School</span>
+                            <div class="vd-cell-sub"><code th:text="${r.schoolCode}">CODE</code></div></td>
+                        <td><code th:text="${r.planCode} + ' v' + ${r.planVersion}">PLAN v1</code></td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${sv.statusTone(r.status)}" th:text="${sv.status(r.status)}" data-field="status">Active</span>
+                            <div class="vd-flags">
+                                <span class="vd-pill vd-tone-danger" th:if="${r.pastEnd}" data-flag="PAST_END">Past end date</span>
+                                <span class="vd-pill vd-tone-warning" th:if="${r.trialEnded}" data-flag="TRIAL_ENDED">Trial ended</span>
+                                <span class="vd-pill vd-tone-warning" th:if="${r.endingSoon}" data-flag="ENDING_SOON">Ends soon</span>
+                            </div></td>
+                        <td class="text-end" th:text="${vh.money(r.finalAmount, r.currency)}">INR 0.00</td>
+                        <td class="vd-cell-sub" th:text="${vh.date(r.startDate)}">date</td>
+                        <td class="vd-cell-sub" th:text="${r.endDate != null} ? ${vh.date(r.endDate)} : 'No end date'">date</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+    </section>
+</main>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!-- Plan comparison (/app/plans/compare?ids=..): read-only; ${cmp}: PlanManagementViews.Comparison. -->
+<main class="vd-content vd-access vd-plans">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-cmp-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-cmp-title" th:text="'Comparing ' + ${cmp.plans.size()} + ' plan versions'">Comparing</h2>
+            <a class="btn btn-outline-secondary btn-sm ms-auto" th:href="@{/app/plans}">Back to plans</a>
+        </div>
+        <div class="table-responsive">
+            <table class="table vd-table vd-compare align-middle mb-0" data-section="compare">
+                <caption class="visually-hidden">Plan comparison</caption>
+                <thead><tr>
+                    <th scope="col">Plan</th>
+                    <th scope="col" th:each="c : ${cmp.plans}" th:data-plan="${c.code} + '-v' + ${c.version}">
+                        <a th:href="@{/app/plans/{id}(id=${c.id})}" th:text="${c.name}">Plan</a>
+                        <div class="vd-cell-sub"><code th:text="${c.code} + ' v' + ${c.version}">CODE v1</code></div>
+                    </th>
+                </tr></thead>
+                <tbody>
+                <tr><th scope="row">Status</th>
+                    <td th:each="c : ${cmp.plans}"><span class="vd-pill" th:classappend="'vd-tone-' + ${pv.statusTone(c.status)}" th:text="${pv.status(c.status)}">Active</span></td></tr>
+                <tr><th scope="row">Price</th>
+                    <td th:each="c : ${cmp.plans}" data-field="price"><span th:text="${vh.money(c.price, c.currency)}">INR</span>
+                        <div class="vd-cell-sub" th:text="${pv.per(c.cycle)}">per month</div></td></tr>
+                <tr><th scope="row">Trial</th>
+                    <td th:each="c : ${cmp.plans}" th:text="${c.trialDays > 0} ? ${c.trialDays} + ' days' : 'None'">None</td></tr>
+                <tr><th scope="row">Tier</th><td th:each="c : ${cmp.plans}" th:text="${vh.label(c.tier)}">Tier</td></tr>
+                <tr><th scope="row">Kind</th>
+                    <td th:each="c : ${cmp.plans}" th:text="${c.custom} ? 'Custom' + (${c.targetSchoolName != null} ? ' · ' + ${c.targetSchoolName} : '') : 'Standard'">Standard</td></tr>
+                <tr><th scope="row">Effective</th>
+                    <td th:each="c : ${cmp.plans}" class="vd-cell-sub" th:text="${vh.date(c.effectiveFrom)} + (${c.effectiveTo != null} ? ' – ' + ${vh.date(c.effectiveTo)} : '')">date</td></tr>
+                <tr><th scope="row">Included features</th><td th:each="c : ${cmp.plans}" th:text="${c.includedFeatures}">0</td></tr>
+                <tr><th scope="row">Subscriptions</th>
+                    <td th:each="c : ${cmp.plans}" th:text="${c.subscriptions} + ' (' + ${c.subscriptionsInUse} + ' in use)'">0</td></tr>
+                <th:block th:each="r, it : ${cmp.rows}">
+                    <tr class="vd-group-row" th:if="${it.first or cmp.rows[it.index - 1].module != r.module}">
+                        <th scope="colgroup" th:colspan="${cmp.plans.size() + 1}" th:text="${pv.module(r.module)}">Module</th>
+                    </tr>
+                    <tr th:classappend="${r.differs()} ? 'is-different'" th:data-feature="${r.featureCode}">
+                        <th scope="row"><span th:text="${r.featureName}">Feature</span>
+                            <div class="vd-cell-sub"><code th:text="${r.featureCode}">CODE</code>
+                                <span class="vd-pill vd-tone-neutral ms-1" th:if="${!r.featureActive}">Inactive</span></div></th>
+                        <td th:each="cell : ${r.cells}">
+                            <span th:if="${cell.included}" class="vd-pill vd-tone-success" th:text="${cell.usageLimit == null} ? 'Included' : 'Up to ' + ${pv.limit(cell.usageLimit)}">Included</span>
+                            <span th:if="${!cell.included}" class="vd-cell-sub" th:text="${cell.present} ? 'Excluded' : 'Not included'">Not included</span>
+                        </td>
+                    </tr>
+                </th:block>
+                </tbody>
+            </table>
+        </div>
+        <p class="vd-cell-sub mt-2 mb-0" th:if="${cmp.rows.isEmpty()}">None of these versions includes any feature.</p>
+    </section>
+</main>
+</body>
+</html>

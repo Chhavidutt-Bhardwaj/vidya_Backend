@@ -47,6 +47,24 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
+import com.vidya.master.audit.service.AdminAuditService;
+import com.vidya.master.onboarding.repository.SchoolOnboardingRepository;
+import com.vidya.master.subscription.entity.BillingCycle;
+import com.vidya.master.subscription.entity.SchoolSubscription;
+import com.vidya.master.subscription.entity.SubscriptionStatus;
+import com.vidya.master.subscription.repository.SchoolSubscriptionRepository;
+import com.vidya.master.workflow.event.PaymentCompletedEvent;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
+import java.time.Instant;
+import java.time.LocalDate;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 
 @ExtendWith(MockitoExtension.class)
 class PaymentServiceTest {
@@ -56,6 +74,18 @@ class PaymentServiceTest {
 
     @Mock
     private SchoolRepository schoolRepository;
+
+    @Mock
+    private SchoolSubscriptionRepository subscriptionRepository;
+
+    @Mock
+    private SchoolOnboardingRepository onboardingRepository;
+
+    @Mock
+    private AdminAuditService auditService;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private PaymentGatewayRegistry gatewayRegistry;
     private PaymentMapper paymentMapper;
@@ -80,16 +110,41 @@ class PaymentServiceTest {
 
         gatewayRegistry = new PaymentGatewayRegistry(List.of(razorpayGateway, cashfreeGateway, manualGateway));
         paymentMapper = new PaymentMapper();
-        paymentService = new PaymentServiceImpl(paymentTransactionRepository, schoolRepository, gatewayRegistry, paymentMapper);
+        paymentService = new PaymentServiceImpl(paymentTransactionRepository, schoolRepository, subscriptionRepository,
+                onboardingRepository, gatewayRegistry, paymentMapper, eventPublisher, auditService,
+                org.mockito.Mockito.mock(com.vidya.master.payment.repository.PaymentLocks.class));
 
         schoolId = UUID.randomUUID();
+    }
+
+    /** A current (ACTIVE) subscription of the school, registered with the repository mock. */
+    private SchoolSubscription currentSubscription(String finalAmount) {
+        SchoolSubscription sub = subscription(schoolId, finalAmount, SubscriptionStatus.ACTIVE);
+        lenient().when(subscriptionRepository.findById(sub.getId())).thenReturn(Optional.of(sub));
+        lenient().when(subscriptionRepository.findBySchoolIdOrderByCreatedAtDesc(schoolId)).thenReturn(List.of(sub));
+        return sub;
+    }
+
+    private static SchoolSubscription subscription(UUID school, String finalAmount, SubscriptionStatus status) {
+        SchoolSubscription sub = new SchoolSubscription("SUB-" + UUID.randomUUID().toString().substring(0, 8), school, null,
+                "PLAN", 1, LocalDate.now(), LocalDate.now().plusYears(1), BillingCycle.ANNUAL, new BigDecimal(finalAmount),
+                BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal(finalAmount), "INR", status, true, null);
+        ReflectionTestUtils.setField(sub, "id", UUID.randomUUID());
+        ReflectionTestUtils.setField(sub, "createdAt", Instant.now());
+        return sub;
+    }
+
+    private void stubInsert() {
+        when(paymentTransactionRepository.save(any(PaymentTransaction.class))).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
     @DisplayName("initiatePayment with Razorpay should create transaction and provider order")
     void initiatePayment_Razorpay_Success() {
+        SchoolSubscription sub = currentSubscription("1000.00");
         InitiatePaymentRequest request = InitiatePaymentRequest.builder()
                 .schoolId(schoolId)
+                .subscriptionId(sub.getId())
                 .amount(new BigDecimal("1000.00"))
                 .currency("INR")
                 .paymentProvider(PaymentProvider.RAZORPAY)
@@ -100,8 +155,7 @@ class PaymentServiceTest {
 
         when(schoolRepository.existsById(schoolId)).thenReturn(true);
         when(paymentTransactionRepository.findByIdempotencyKey("IDEM-001")).thenReturn(Optional.empty());
-        when(paymentTransactionRepository.save(any(PaymentTransaction.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        stubInsert();
 
         InitiatePaymentResponse response = paymentService.initiatePayment(request);
 
@@ -115,10 +169,10 @@ class PaymentServiceTest {
     @Test
     @DisplayName("initiatePayment with Cashfree should create Cashfree session and order")
     void initiatePayment_Cashfree_Success() {
+        SchoolSubscription sub = currentSubscription("2500.00");
         InitiatePaymentRequest request = InitiatePaymentRequest.builder()
                 .schoolId(schoolId)
-                .amount(new BigDecimal("2500.00"))
-                .currency("INR")
+                .subscriptionId(sub.getId())
                 .paymentProvider(PaymentProvider.CASHFREE)
                 .idempotencyKey("IDEM-002")
                 .customerName("Jane Doe")
@@ -127,8 +181,7 @@ class PaymentServiceTest {
 
         when(schoolRepository.existsById(schoolId)).thenReturn(true);
         when(paymentTransactionRepository.findByIdempotencyKey("IDEM-002")).thenReturn(Optional.empty());
-        when(paymentTransactionRepository.save(any(PaymentTransaction.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        stubInsert();
 
         InitiatePaymentResponse response = paymentService.initiatePayment(request);
 
@@ -136,13 +189,18 @@ class PaymentServiceTest {
         assertThat(response.getPaymentProvider()).isEqualTo(PaymentProvider.CASHFREE);
         assertThat(response.getProviderOrderId()).startsWith("cf_order_");
         assertThat(response.getCheckoutPayload()).containsKey("payment_session_id");
+        // No amount was sent: it comes from the subscription
+        assertThat(response.getAmount()).isEqualByComparingTo("2500.00");
+        assertThat(response.getCurrency()).isEqualTo("INR");
     }
 
     @Test
     @DisplayName("initiatePayment with Manual should create manual payment order instructions")
     void initiatePayment_Manual_Success() {
+        SchoolSubscription sub = currentSubscription("50000.00");
         InitiatePaymentRequest request = InitiatePaymentRequest.builder()
                 .schoolId(schoolId)
+                .subscriptionId(sub.getId())
                 .amount(new BigDecimal("50000.00"))
                 .currency("INR")
                 .paymentProvider(PaymentProvider.MANUAL)
@@ -152,25 +210,27 @@ class PaymentServiceTest {
 
         when(schoolRepository.existsById(schoolId)).thenReturn(true);
         when(paymentTransactionRepository.findByIdempotencyKey("IDEM-003")).thenReturn(Optional.empty());
-        when(paymentTransactionRepository.save(any(PaymentTransaction.class)))
-                .thenAnswer(invocation -> invocation.getArgument(0));
+        stubInsert();
 
         InitiatePaymentResponse response = paymentService.initiatePayment(request);
 
         assertThat(response).isNotNull();
         assertThat(response.getPaymentProvider()).isEqualTo(PaymentProvider.MANUAL);
         assertThat(response.getProviderOrderId()).startsWith("MANUAL-");
+        verify(auditService).record(eq("PAYMENT_TRANSACTION"), any(), eq(AdminAuditService.Action.CREATE), isNull(), any());
     }
 
     @Test
     @DisplayName("initiatePayment with existing matching idempotency key should return existing transaction")
     void initiatePayment_IdempotentHit_Success() {
+        UUID subId = UUID.randomUUID();
         PaymentTransaction existingTx = new PaymentTransaction(
-                "TXN-EXISTING", schoolId, null, null, new BigDecimal("1000.00"), "INR",
+                "TXN-EXISTING", schoolId, subId, null, new BigDecimal("1000.00"), "INR",
                 PaymentProvider.RAZORPAY, "IDEM-001", null);
 
         InitiatePaymentRequest request = InitiatePaymentRequest.builder()
                 .schoolId(schoolId)
+                .subscriptionId(subId)
                 .amount(new BigDecimal("1000.00"))
                 .currency("INR")
                 .paymentProvider(PaymentProvider.RAZORPAY)
@@ -183,6 +243,7 @@ class PaymentServiceTest {
         InitiatePaymentResponse response = paymentService.initiatePayment(request);
 
         assertThat(response.getTransactionCode()).isEqualTo("TXN-EXISTING");
+        verify(paymentTransactionRepository, never()).save(any());
     }
 
     @Test
@@ -229,6 +290,11 @@ class PaymentServiceTest {
 
         assertThat(response.getStatus()).isEqualTo(PaymentStatus.SUCCESS);
         assertThat(response.getProviderTransactionId()).isEqualTo("pay_12345");
+        verify(eventPublisher, times(1)).publishEvent(any(PaymentCompletedEvent.class));
+
+        // A repeated verification changes nothing and publishes no second completion event
+        assertThat(paymentService.verifyPayment(request).getStatus()).isEqualTo(PaymentStatus.SUCCESS);
+        verify(eventPublisher, times(1)).publishEvent(any(PaymentCompletedEvent.class));
     }
 
     @Test
@@ -246,11 +312,12 @@ class PaymentServiceTest {
                 .build();
 
         when(paymentTransactionRepository.findByTransactionCode("TXN-NOSIG")).thenReturn(Optional.of(tx));
-        when(paymentTransactionRepository.save(any(PaymentTransaction.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        PaymentTransactionResponse response = paymentService.verifyPayment(request);
-
-        assertThat(response.getStatus()).isNotEqualTo(PaymentStatus.SUCCESS);
+        // D1: a failed verification is refused and changes nothing (it no longer marks the payment FAILED)
+        assertThatThrownBy(() -> paymentService.verifyPayment(request)).isInstanceOf(BusinessException.class);
+        assertThat(tx.getStatus()).isEqualTo(PaymentStatus.INITIATED);
+        verify(paymentTransactionRepository, never()).save(any());
+        verifyNoInteractions(auditService, eventPublisher);
     }
 
     @Test
@@ -269,9 +336,11 @@ class PaymentServiceTest {
                 .build();
 
         when(paymentTransactionRepository.findByTransactionCode("TXN-FORGED")).thenReturn(Optional.of(tx));
-        when(paymentTransactionRepository.save(any(PaymentTransaction.class))).thenAnswer(inv -> inv.getArgument(0));
 
-        assertThat(paymentService.verifyPayment(request).getStatus()).isNotEqualTo(PaymentStatus.SUCCESS);
+        assertThatThrownBy(() -> paymentService.verifyPayment(request)).isInstanceOf(BusinessException.class);
+        assertThat(tx.getStatus()).isEqualTo(PaymentStatus.INITIATED);
+        assertThat(tx.getFailureReason()).isNull();
+        verify(paymentTransactionRepository, never()).save(any());
     }
 
     @Test
@@ -372,7 +441,7 @@ class PaymentServiceTest {
         PaymentTransaction tx = new PaymentTransaction(
                 "TXN-REF-01", schoolId, null, null, new BigDecimal("1000.00"), "INR",
                 PaymentProvider.RAZORPAY, "IDEM-REF-01", null);
-        tx.markSuccess("pay_999", PaymentMethod.UPI, Map.of());
+        tx.markSuccess("pay_999", PaymentMethod.UPI, Map.of("event", "payment.captured"));
 
         PaymentRefundRequest request = PaymentRefundRequest.builder()
                 .transactionCode("TXN-REF-01")
@@ -387,6 +456,10 @@ class PaymentServiceTest {
 
         assertThat(response.getStatus()).isEqualTo("REFUNDED");
         assertThat(response.getRefundId()).isNotNull();
+        // The original success callback is kept; the refund is appended to the history
+        assertThat(tx.getRawCallback()).containsEntry("event", "payment.captured");
+        assertThat((List<?>) tx.getRawCallback().get(PaymentTransaction.CALLBACK_EVENTS)).hasSize(1);
+        assertThat(tx.getAmount()).isEqualByComparingTo("1000.00");
     }
 
     @Test

@@ -3,6 +3,7 @@ package com.vidya.master.analytics.service;
 import com.vidya.master.analytics.dto.OnboardingFunnelResponse;
 import com.vidya.master.analytics.dto.PlatformKpiResponse;
 import com.vidya.master.analytics.dto.RevenueTrendResponse;
+import com.vidya.master.analytics.security.PlatformAnalyticsAccess;
 import com.vidya.master.community.entity.CommunityStatus;
 import com.vidya.master.community.repository.CommunityRepository;
 import com.vidya.master.onboarding.entity.OnboardingStatus;
@@ -21,6 +22,7 @@ import com.vidya.master.support.repository.SchoolSupportQueryRepository;
 import com.vidya.security.repository.PlatformUserRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -37,6 +39,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+/**
+ * Platform analytics. Every method requires a platform account with the permissions in
+ * {@link PlatformAnalyticsAccess} (also checked on the controller), so no other caller can bypass them.
+ */
 @Service
 @Slf4j
 @RequiredArgsConstructor
@@ -54,6 +60,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     private static final DateTimeFormatter MONTH_NAME_FORMATTER = DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH);
 
     @Override
+    @PreAuthorize(PlatformAnalyticsAccess.KPIS)
     public PlatformKpiResponse getPlatformKpis() {
         log.info("Computing platform executive KPIs");
 
@@ -120,6 +127,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @PreAuthorize(PlatformAnalyticsAccess.REVENUE_TRENDS)
     public List<RevenueTrendResponse> getRevenueTrends(int months) {
         int targetMonths = (months <= 0) ? 12 : Math.min(months, 36);
         log.info("Computing revenue trends for past [{}] months", targetMonths);
@@ -179,6 +187,7 @@ public class AnalyticsServiceImpl implements AnalyticsService {
     }
 
     @Override
+    @PreAuthorize(PlatformAnalyticsAccess.ONBOARDING_FUNNEL)
     public OnboardingFunnelResponse getOnboardingFunnel() {
         log.info("Computing school onboarding pipeline funnel");
 

@@ -25,8 +25,8 @@ import com.vidya.master.subscription.dto.SchoolEntitlementResponse;
 import com.vidya.master.subscription.dto.SchoolFeatureOverrideRequest;
 import com.vidya.master.subscription.dto.SchoolFeatureOverrideResponse;
 import com.vidya.master.subscription.service.SubscriptionEntitlementService;
-import com.vidya.security.user.PlatformUserDetails;
-import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import com.vidya.master.subscription.management.PlatformSubscriptionManagementService;
+import com.vidya.master.subscription.management.SubscriptionManagementAccess;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 
@@ -34,6 +34,11 @@ import java.util.UUID;
 
 /**
  * REST Controller for managing school-level subscriptions.
+ *
+ * <p>Reads ({@code SUBSCRIPTION_READ} + access to the school) are unchanged: a school's own staff still see their
+ * subscription, entitlements and history. Every change goes through {@link PlatformSubscriptionManagementService} and
+ * needs {@code SUBSCRIPTION_MANAGE} on a platform account (Step 3.8); a subscription is changed only through its own
+ * school's URL. Response formats are unchanged; refused changes answer with the usual error body (403, 404, 422).
  */
 @RestController
 @RequestMapping("/api/v1/schools/{schoolId}/subscriptions")
@@ -42,24 +47,16 @@ public class SchoolSubscriptionController {
 
     private final SchoolSubscriptionService schoolSubscriptionService;
     private final SubscriptionEntitlementService entitlementService;
+    private final PlatformSubscriptionManagementService subscriptionManagement;
 
-    @PreAuthorize("hasAuthority('SUBSCRIPTION_MANAGE')")
+    @PreAuthorize(SubscriptionManagementAccess.MANAGE)
     @PostMapping
     public ResponseEntity<ApiResponse<SchoolSubscriptionResponse>> subscribeSchool(
             @PathVariable UUID schoolId,
             @Valid @RequestBody SubscribeSchoolRequest request) {
 
-        // Enforce path schoolId consistency
-        SubscribeSchoolRequest consistentRequest = new SubscribeSchoolRequest(
-                schoolId,
-                request.planId(),
-                request.billingCycle(),
-                request.discountAmount(),
-                request.autoRenew(),
-                request.isTrial()
-        );
-
-        SchoolSubscriptionResponse response = schoolSubscriptionService.subscribeSchool(consistentRequest);
+        // The school always comes from the path, never from the body.
+        SchoolSubscriptionResponse response = subscriptionManagement.apiSubscribe(schoolId, request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(
@@ -93,14 +90,13 @@ public class SchoolSubscriptionController {
         ));
     }
 
-    @PreAuthorize("hasAuthority('SUBSCRIPTION_MANAGE')")
+    @PreAuthorize(SubscriptionManagementAccess.MANAGE)
     @PutMapping("/feature-overrides")
     public ResponseEntity<ApiResponse<SchoolFeatureOverrideResponse>> overrideFeature(
             @PathVariable UUID schoolId,
-            @Valid @RequestBody SchoolFeatureOverrideRequest request,
-            @AuthenticationPrincipal PlatformUserDetails userDetails) {
-        UUID userId = userDetails != null ? userDetails.getUserId() : null;
-        SchoolFeatureOverrideResponse response = entitlementService.overrideSchoolFeature(schoolId, request, userId);
+            @Valid @RequestBody SchoolFeatureOverrideRequest request) {
+        // The actor (overridden_by and the audit row) is the signed-in user, taken by the service.
+        SchoolFeatureOverrideResponse response = subscriptionManagement.apiOverride(schoolId, request);
         return ResponseEntity.ok(ApiResponse.success(
                 ApiResponseCode.FEATURE_OVERRIDDEN,
                 "Feature override applied successfully for school",
@@ -108,12 +104,12 @@ public class SchoolSubscriptionController {
         ));
     }
 
-    @PreAuthorize("hasAuthority('SUBSCRIPTION_MANAGE')")
+    @PreAuthorize(SubscriptionManagementAccess.MANAGE)
     @DeleteMapping("/feature-overrides/{featureCode}")
     public ResponseEntity<ApiResponse<Void>> removeFeatureOverride(
             @PathVariable UUID schoolId,
             @PathVariable String featureCode) {
-        entitlementService.removeSchoolFeatureOverride(schoolId, featureCode);
+        subscriptionManagement.apiRemoveOverride(schoolId, featureCode);
         return ResponseEntity.ok(ApiResponse.success(
                 ApiResponseCode.FEATURE_OVERRIDE_REMOVED,
                 "Feature override removed and restored to plan defaults",
@@ -135,12 +131,13 @@ public class SchoolSubscriptionController {
         ));
     }
 
-    @PreAuthorize("hasAuthority('SUBSCRIPTION_MANAGE')")
+    @PreAuthorize(SubscriptionManagementAccess.MANAGE)
     @PostMapping("/{subscriptionId}/cancel")
     public ResponseEntity<ApiResponse<SchoolSubscriptionResponse>> cancelSubscription(
             @PathVariable UUID schoolId,
             @PathVariable UUID subscriptionId) {
-        SchoolSubscriptionResponse response = schoolSubscriptionService.cancelSubscription(subscriptionId);
+        // A subscription of another school is answered as not found.
+        SchoolSubscriptionResponse response = subscriptionManagement.apiCancel(schoolId, subscriptionId);
         return ResponseEntity.ok(ApiResponse.success(
                 ApiResponseCode.SUBSCRIPTION_FOUND,
                 "Subscription cancelled successfully",

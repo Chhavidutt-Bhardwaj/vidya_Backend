@@ -17,6 +17,9 @@ public interface UserSessionRepository extends JpaRepository<UserSession, UUID> 
 
     List<UserSession> findByUserIdOrderByCreatedAtDesc(UUID userId);
 
+    /** The user's most recent sessions (any status), newest first, limited by the page. */
+    List<UserSession> findByUserIdOrderByCreatedAtDesc(UUID userId, org.springframework.data.domain.Pageable pageable);
+
     /** Throttled heartbeat: only writes when last_seen_at is older than {@code staleBefore}. */
     @Modifying
     @Query("UPDATE UserSession s SET s.lastSeenAt = :now WHERE s.id = :id AND s.lastSeenAt < :staleBefore")

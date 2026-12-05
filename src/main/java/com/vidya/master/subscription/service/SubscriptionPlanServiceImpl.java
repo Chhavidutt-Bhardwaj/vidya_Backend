@@ -125,6 +125,12 @@ public class SubscriptionPlanServiceImpl implements SubscriptionPlanService {
         log.info("Publishing subscription plan: [{}]", id);
         SubscriptionPlan plan = subscriptionPlanRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("SubscriptionPlan", id));
+        // Only a draft is published: a deprecated or archived version is never brought back, and an active one
+        // is left as it is.
+        if (plan.getStatus() != PlanStatus.DRAFT) {
+            throw new com.vidya.common.exception.InvalidStateTransitionException(
+                    "SubscriptionPlan", plan.getStatus().name(), PlanStatus.ACTIVE.name());
+        }
         plan.setStatus(PlanStatus.ACTIVE);
         SubscriptionPlan updated = subscriptionPlanRepository.save(plan);
         return subscriptionMapper.toPlanResponse(updated);
@@ -135,6 +141,11 @@ public class SubscriptionPlanServiceImpl implements SubscriptionPlanService {
         log.info("Deprecating subscription plan: [{}]", id);
         SubscriptionPlan plan = subscriptionPlanRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("SubscriptionPlan", id));
+        // Only an active version is deprecated (a draft was never offered; deprecated or archived ones already are not).
+        if (plan.getStatus() != PlanStatus.ACTIVE) {
+            throw new com.vidya.common.exception.InvalidStateTransitionException(
+                    "SubscriptionPlan", plan.getStatus().name(), PlanStatus.DEPRECATED.name());
+        }
         plan.setStatus(PlanStatus.DEPRECATED);
         plan.setEffectiveTo(LocalDate.now());
         SubscriptionPlan updated = subscriptionPlanRepository.save(plan);

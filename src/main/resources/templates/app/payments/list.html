@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Platform payment directory (/app/payments). Read only: there are no actions or forms that change anything here
+  (the filter form is a GET search). ${rows}: Page<PaymentManagementViews.Row>, null when the list could not be loaded.
+  Search, filters, sorting and paging run in the database. Internal payment fields (provider callback, idempotency
+  key) are not part of the rows and cannot be shown.
+-->
+<main class="vd-content vd-access vd-plans vd-subs vd-payments">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <div class="vd-alert vd-alert-warning" role="note" data-field="simulated-note">
+        Razorpay, Cashfree and the other gateway payments on this platform come from <strong>simulated</strong> gateways.
+        They are test records and do not mean that money was received. Only manual (offline) payments are real.
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-pay-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-pay-title">Payments</h2>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <span class="vd-card-meta" th:if="${rows != null}" data-field="total"
+                      th:text="${rows.totalElements} + (${rows.totalElements == 1} ? ' payment' : ' payments') + (${query.filtered()} ? ' match' : '')">0 payments</span>
+                <a class="btn btn-outline-secondary btn-sm" th:href="@{/app/payments/reports}" data-action="reports">Reports</a>
+                <a class="btn btn-outline-secondary btn-sm" th:href="@{/app/payments/reconciliation}" data-action="reconciliation">Reconciliation</a>
+            </div>
+        </div>
+
+        <form class="vd-filters" method="get" th:action="@{/app/payments}" role="search" aria-label="Search and filter payments" data-vd-autosubmit>
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100"
+                       placeholder="Transaction code, school, or exact provider payment / order id" th:value="${query.q}" data-vd-focus autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-status">Status</label>
+                <select id="vd-status" name="status" class="form-select">
+                    <option value="">All statuses</option>
+                    <option th:each="s : ${statuses}" th:value="${s.name()}" th:text="${vh.label(s)}" th:selected="${query.filter('status') == s.name()}">Status</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-provider">Provider</label>
+                <select id="vd-provider" name="provider" class="form-select">
+                    <option value="">All providers</option>
+                    <option th:each="p : ${providers}" th:value="${p.name()}" th:text="${vh.label(p)}" th:selected="${query.filter('provider') == p.name()}">Provider</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-school">School code</label>
+                <input type="text" id="vd-school" name="school" class="form-control" maxlength="50" placeholder="School code"
+                       th:value="${query.filter('school')}" autocomplete="off">
+            </div>
+            <div class="vd-onb-date">
+                <label class="form-label vd-filter-label" for="vd-from">Initiated from</label>
+                <input type="date" id="vd-from" name="from" class="form-control" min="2000-01-01" max="2100-12-31"
+                       th:value="${query.filter('from')}">
+            </div>
+            <div class="vd-onb-date">
+                <label class="form-label vd-filter-label" for="vd-to">to</label>
+                <input type="date" id="vd-to" name="to" class="form-control" min="2000-01-01" max="2100-12-31"
+                       th:value="${query.filter('to')}">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'" th:selected="${query.size() == n}">20</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort()}" th:unless="${query.sortDefault()}">
+            <input type="hidden" name="dir" th:value="${query.dir()}" th:unless="${query.sortDefault()}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary" data-loading-text="Searching">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/payments}" th:if="${query.filtered()}" data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+        <p class="vd-cell-sub mb-2">Dates are the day the payment was initiated, in India time (IST).</p>
+        <div class="vd-notice vd-notice-warning" th:if="${dateError != null}" th:text="${dateError}" data-field="date-error" role="alert">Date error</div>
+        <div class="vd-notice vd-notice-warning" th:if="${schoolError != null}" th:text="${schoolError}" data-field="school-error" role="alert">School error</div>
+        <p class="vd-cell-sub" th:if="${schoolFilter != null}" data-field="school-filter">
+            Showing payments of <span class="vd-cell-title" th:text="${schoolFilter.name}">School</span>
+            <code th:text="${schoolFilter.code}">CODE</code>.
+        </p>
+
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty(${query.filtered()} ? 'No payments match these filters.' : 'No payment has been recorded yet.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table align-middle mb-0" data-section="payments">
+                    <caption class="visually-hidden">Payments</caption>
+                    <thead><tr>
+                        <th scope="col" th:aria-sort="${query.ariaSort('code')}"><a class="vd-sort" th:href="@{${query.sortUrl('code')}}" th:classappend="${query.sort() == 'code'} ? 'is-sorted'">Transaction</a></th>
+                        <th scope="col">School</th>
+                        <th scope="col" class="text-end" th:aria-sort="${query.ariaSort('amount')}"><a class="vd-sort" th:href="@{${query.sortUrl('amount')}}" th:classappend="${query.sort() == 'amount'} ? 'is-sorted'">Amount</a></th>
+                        <th scope="col">Provider</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('status')}"><a class="vd-sort" th:href="@{${query.sortUrl('status')}}" th:classappend="${query.sort() == 'status'} ? 'is-sorted'">Status</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('initiated')}"><a class="vd-sort" th:href="@{${query.sortUrl('initiated')}}" th:classappend="${query.sort() == 'initiated'} ? 'is-sorted'">Initiated</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('completed')}"><a class="vd-sort" th:href="@{${query.sortUrl('completed')}}" th:classappend="${query.sort() == 'completed'} ? 'is-sorted'">Completed</a></th>
+                        <th scope="col">Linked to</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${rows.content}" th:data-payment="${r.transactionCode}">
+                        <td><a class="vd-cell-title" th:href="@{/app/payments/{id}(id=${r.id})}" th:text="${r.transactionCode}" data-field="detail-link">TXN</a></td>
+                        <td><a th:if="${r.school.code != null}" th:href="@{/app/schools/{c}(c=${r.school.code})}" th:text="${r.school.name}" data-field="school-link">School</a>
+                            <span th:unless="${r.school.code != null}" th:text="${r.school.name}">Unknown school</span>
+                            <div class="vd-cell-sub" th:if="${r.school.code != null}"><code th:text="${r.school.code}">CODE</code></div></td>
+                        <td class="text-end text-nowrap" th:text="${vh.money(r.amount, r.currency)}" data-field="amount">INR 0.00</td>
+                        <td><span th:text="${vh.label(r.provider)}">Manual</span>
+                            <span class="vd-pill vd-tone-warning ms-1" th:if="${r.simulated}" data-field="simulated">Simulated</span>
+                            <div class="vd-cell-sub" th:if="${r.method != null}" th:text="${vh.label(r.method)}">NEFT</div></td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${sv.paymentTone(r.status)}" th:text="${vh.label(r.status)}" data-field="status">Status</span></td>
+                        <td class="vd-cell-sub" th:text="${vh.dateTime(r.initiatedAt)}">when</td>
+                        <td class="vd-cell-sub" th:text="${r.completedAt != null} ? ${vh.dateTime(r.completedAt)} : '—'">when</td>
+                        <td class="vd-cell-sub">
+                            <div th:if="${r.subscription != null}">Subscription
+                                <a th:if="${r.subscription.code != null}" th:href="@{/app/subscriptions/{id}(id=${r.subscription.id})}" th:text="${r.subscription.code}" data-field="subscription-link">SUB</a>
+                                <span th:unless="${r.subscription.code != null}">(not found)</span></div>
+                            <div th:if="${r.onboarding != null}">Application
+                                <a th:if="${r.onboarding.code != null}" th:href="@{/app/onboarding/{c}(c=${r.onboarding.code})}" th:text="${r.onboarding.code}" data-field="onboarding-link">ONB</a>
+                                <span th:unless="${r.onboarding.code != null}">(not found)</span></div>
+                            <span th:if="${r.subscription == null and r.onboarding == null}">—</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+    </section>
+</main>
+</body>
+</html>

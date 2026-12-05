@@ -1,5 +1,7 @@
 package com.vidya.master.subscription.controller;
 
+import com.vidya.master.subscription.management.PlanManagementAccess;
+
 import com.vidya.common.api.ApiResponse;
 import com.vidya.common.api.ApiResponseCode;
 import com.vidya.common.api.PagedApiResponse;
@@ -36,6 +38,12 @@ import java.util.UUID;
 
 /**
  * REST Controller for subscription plan catalog and feature management.
+ *
+ * <p>The public catalogue, by-code, feature, module, tier-list and quote endpoints are unchanged. Listing all plans,
+ * reading a plan by id, listing by tier and every change are platform operations
+ * ({@link PlanManagementAccess#MANAGE}) served by {@code PlatformPlanManagementService}, which validates, keeps
+ * published versions unchanged and audits every change. Publishing and custom plans accept an optional
+ * {@code deprecateOlderActive} flag (default false, the previous behaviour).
  */
 @RestController
 @RequestMapping("/api/v1/subscription-plans")
@@ -44,6 +52,7 @@ public class SubscriptionPlanController {
 
     private final SubscriptionPlanService subscriptionPlanService;
     private final SubscriptionEntitlementService entitlementService;
+    private final com.vidya.master.subscription.management.PlatformPlanManagementService planManagement;
 
     @GetMapping("/tiers")
     public ResponseEntity<ApiResponse<List<PlanTier>>> getAvailableTiers() {
@@ -55,9 +64,10 @@ public class SubscriptionPlanController {
         ));
     }
 
+    @PreAuthorize(PlanManagementAccess.MANAGE)
     @GetMapping("/tier/{tier}")
     public ResponseEntity<ApiResponse<List<SubscriptionPlanResponse>>> getPlansByTier(@PathVariable PlanTier tier) {
-        List<SubscriptionPlanResponse> plans = subscriptionPlanService.getPlansByTier(tier);
+        List<SubscriptionPlanResponse> plans = planManagement.apiPlansByTier(tier);
         return ResponseEntity.ok(ApiResponse.success(
                 ApiResponseCode.PLANS_FOUND,
                 "Plans for tier " + tier + " retrieved successfully",
@@ -86,11 +96,12 @@ public class SubscriptionPlanController {
         ));
     }
 
-    @PreAuthorize("hasAuthority('SUBSCRIPTION_MANAGE')")
+    @PreAuthorize(PlanManagementAccess.MANAGE)
     @PostMapping("/custom-plan")
     public ResponseEntity<ApiResponse<SubscriptionPlanResponse>> createCustomSchoolPlan(
-            @Valid @RequestBody CustomSchoolPlanRequest request) {
-        SubscriptionPlanResponse plan = subscriptionPlanService.createCustomSchoolPlan(request);
+            @Valid @RequestBody CustomSchoolPlanRequest request,
+            @RequestParam(name = "deprecateOlderActive", defaultValue = "false") boolean deprecateOlderActive) {
+        SubscriptionPlanResponse plan = planManagement.apiCreateCustomPlan(request, deprecateOlderActive);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(
@@ -120,9 +131,10 @@ public class SubscriptionPlanController {
         ));
     }
 
+    @PreAuthorize(PlanManagementAccess.MANAGE)
     @GetMapping("/{id}")
     public ResponseEntity<ApiResponse<SubscriptionPlanResponse>> getPlanById(@PathVariable UUID id) {
-        SubscriptionPlanResponse response = subscriptionPlanService.getPlanById(id);
+        SubscriptionPlanResponse response = planManagement.apiGetPlan(id);
         return ResponseEntity.ok(ApiResponse.success(
                 ApiResponseCode.PLAN_FOUND,
                 "Subscription plan retrieved successfully",
@@ -140,11 +152,12 @@ public class SubscriptionPlanController {
         ));
     }
 
+    @PreAuthorize(PlanManagementAccess.MANAGE)
     @GetMapping
     public ResponseEntity<PagedApiResponse<SubscriptionPlanResponse>> getAllPlans(
             @RequestParam(required = false) PlanStatus status,
             @PageableDefault(size = 20) Pageable pageable) {
-        Page<SubscriptionPlanResponse> page = subscriptionPlanService.getAllPlans(pageable, status);
+        Page<SubscriptionPlanResponse> page = planManagement.apiListPlans(status, pageable);
         return ResponseEntity.ok(PagedApiResponse.of(
                 ApiResponseCode.PLANS_FOUND,
                 "Subscription plans retrieved successfully",
@@ -153,11 +166,11 @@ public class SubscriptionPlanController {
         ));
     }
 
-    @PreAuthorize("hasAuthority('SUBSCRIPTION_MANAGE')")
+    @PreAuthorize(PlanManagementAccess.MANAGE)
     @PostMapping
     public ResponseEntity<ApiResponse<SubscriptionPlanResponse>> createPlan(
             @Valid @RequestBody CreateSubscriptionPlanRequest request) {
-        SubscriptionPlanResponse response = subscriptionPlanService.createPlan(request);
+        SubscriptionPlanResponse response = planManagement.apiCreatePlan(request);
         return ResponseEntity
                 .status(HttpStatus.CREATED)
                 .body(ApiResponse.success(
@@ -167,10 +180,11 @@ public class SubscriptionPlanController {
                 ));
     }
 
-    @PreAuthorize("hasAuthority('SUBSCRIPTION_MANAGE')")
+    @PreAuthorize(PlanManagementAccess.MANAGE)
     @PatchMapping("/{id}/publish")
-    public ResponseEntity<ApiResponse<SubscriptionPlanResponse>> publishPlan(@PathVariable UUID id) {
-        SubscriptionPlanResponse response = subscriptionPlanService.publishPlan(id);
+    public ResponseEntity<ApiResponse<SubscriptionPlanResponse>> publishPlan(@PathVariable UUID id,
+            @RequestParam(name = "deprecateOlderActive", defaultValue = "false") boolean deprecateOlderActive) {
+        SubscriptionPlanResponse response = planManagement.apiPublish(id, deprecateOlderActive);
         return ResponseEntity.ok(ApiResponse.success(
                 ApiResponseCode.PLAN_UPDATED,
                 "Subscription plan published successfully",
@@ -178,10 +192,10 @@ public class SubscriptionPlanController {
         ));
     }
 
-    @PreAuthorize("hasAuthority('SUBSCRIPTION_MANAGE')")
+    @PreAuthorize(PlanManagementAccess.MANAGE)
     @PatchMapping("/{id}/deprecate")
     public ResponseEntity<ApiResponse<SubscriptionPlanResponse>> deprecatePlan(@PathVariable UUID id) {
-        SubscriptionPlanResponse response = subscriptionPlanService.deprecatePlan(id);
+        SubscriptionPlanResponse response = planManagement.apiDeprecate(id);
         return ResponseEntity.ok(ApiResponse.success(
                 ApiResponseCode.PLAN_UPDATED,
                 "Subscription plan deprecated successfully",

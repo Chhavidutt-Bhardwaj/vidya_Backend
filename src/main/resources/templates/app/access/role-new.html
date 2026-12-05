@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!-- New role (/app/access/roles/new): a global PLATFORM or COMMUNITY role, created active without permissions. -->
+<main class="vd-content vd-access">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+    <section class="vd-card vd-card-pad vd-form-card" aria-labelledby="vd-role-new">
+        <div class="vd-card-head"><h2 class="vd-card-title" id="vd-role-new">Role details</h2></div>
+        <div class="vd-alert vd-alert-error" role="alert" th:if="${formError != null}" th:text="${formError}" data-field="form-error">Error</div>
+        <form method="post" th:action="@{/app/access/roles}" novalidate data-vd-validate>
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-code">Code (required)</label>
+                    <input class="form-control" id="vd-code" name="code" maxlength="50" required pattern="[A-Za-z][A-Za-z0-9_]{1,49}"
+                           autocomplete="off" th:value="${form.code}">
+                    <div class="form-text">Capital letters, digits and underscores, for example SUPPORT_DESK. It cannot be changed later.</div>
+                    <div class="invalid-feedback">Enter a code of 2 to 50 letters, digits or underscores.</div>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-scope">Scope (required)</label>
+                    <select class="form-select" id="vd-scope" name="scope" required>
+                        <option value="">Choose a scope</option>
+                        <option th:each="s : ${scopes}" th:value="${s.name()}" th:text="${av.scope(s)}" th:selected="${form.scope == s.name()}">Platform</option>
+                    </select>
+                    <div class="form-text">Platform roles go to platform accounts; community roles to community accounts.</div>
+                    <div class="invalid-feedback">Choose a scope.</div>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-name">Name (required)</label>
+                    <input class="form-control" id="vd-name" name="name" maxlength="100" required autocomplete="off" th:value="${form.name}">
+                    <div class="invalid-feedback">Enter a name.</div>
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="vd-desc">Description</label>
+                    <textarea class="form-control" id="vd-desc" name="description" rows="3" maxlength="500" th:text="${form.description}"></textarea>
+                </div>
+            </div>
+            <div class="vd-form-actions">
+                <a class="btn btn-outline-secondary" th:href="@{/app/access/roles}">Cancel</a>
+                <button type="submit" class="btn btn-primary" data-loading-text="Creating">Create role</button>
+            </div>
+        </form>
+    </section>
+</main>
+</body>
+</html>

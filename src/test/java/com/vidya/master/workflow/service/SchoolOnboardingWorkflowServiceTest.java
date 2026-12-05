@@ -336,6 +336,7 @@ class SchoolOnboardingWorkflowServiceTest {
                 .transactionCode("TXN-RZP-001")
                 .onboardingId(onboardingId)
                 .schoolId(schoolId)
+                .subscriptionId(subscription.getId())
                 .amount(new BigDecimal("59000.00"))
                 .paymentProvider(PaymentProvider.RAZORPAY)
                 .status(PaymentStatus.SUCCESS)
@@ -381,6 +382,8 @@ class SchoolOnboardingWorkflowServiceTest {
         PaymentCompletedEvent event = PaymentCompletedEvent.builder()
                 .transactionCode("TXN-CF-001")
                 .onboardingId(onboardingId)
+                .schoolId(schoolId)
+                .subscriptionId(subscription.getId())
                 .status(PaymentStatus.SUCCESS)
                 .paymentProvider(PaymentProvider.CASHFREE)
                 .build();
@@ -399,6 +402,8 @@ class SchoolOnboardingWorkflowServiceTest {
         PaymentCompletedEvent event = PaymentCompletedEvent.builder()
                 .transactionCode("TXN-MANUAL-001")
                 .onboardingId(onboardingId)
+                .schoolId(schoolId)
+                .subscriptionId(subscription.getId())
                 .paymentProvider(PaymentProvider.MANUAL)
                 .paymentMethod(PaymentMethod.NEFT)
                 .status(PaymentStatus.SUCCESS)
@@ -406,11 +411,54 @@ class SchoolOnboardingWorkflowServiceTest {
 
         when(onboardingRepository.findById(onboardingId)).thenReturn(Optional.of(onboarding));
         when(onboardingRepository.save(any())).thenReturn(onboarding);
+        when(subscriptionRepository.findBySchoolId(schoolId)).thenReturn(List.of(subscription));
 
         workflowService.handlePaymentCompleted(event);
 
         assertThat(onboarding.getStatus()).isEqualTo(OnboardingStatus.PAYMENT_COMPLETED);
         assertThat(onboarding.getCurrentStep()).isEqualTo(OnboardingStep.APPROVAL);
+    }
+
+    @Test
+    @DisplayName("D8: a late success for a replaced subscription, or for another school, does not advance onboarding")
+    void lateSuccessForOldSubscriptionIgnored() {
+        onboarding.setStatus(OnboardingStatus.PAYMENT_PENDING);
+        when(onboardingRepository.findById(onboardingId)).thenReturn(Optional.of(onboarding));
+        when(subscriptionRepository.findBySchoolId(schoolId)).thenReturn(List.of(subscription));
+
+        workflowService.handlePaymentCompleted(PaymentCompletedEvent.builder()
+                .transactionCode("TXN-OLD").onboardingId(onboardingId).schoolId(schoolId)
+                .subscriptionId(UUID.randomUUID()).paymentProvider(PaymentProvider.RAZORPAY)
+                .status(PaymentStatus.SUCCESS).build());
+        workflowService.handlePaymentCompleted(PaymentCompletedEvent.builder()
+                .transactionCode("TXN-OTHER-SCHOOL").onboardingId(onboardingId).schoolId(UUID.randomUUID())
+                .subscriptionId(subscription.getId()).paymentProvider(PaymentProvider.MANUAL)
+                .status(PaymentStatus.SUCCESS).build());
+
+        assertThat(onboarding.getStatus()).isEqualTo(OnboardingStatus.PAYMENT_PENDING);
+        verify(onboardingRepository, never()).save(any());
+    }
+
+    @Test
+    @DisplayName("D8: the default idempotency key names the subscription and provider")
+    void defaultIdempotencyKeyPerSubscription() {
+        onboarding.setStatus(OnboardingStatus.PLAN_SELECTED);
+        when(onboardingRepository.findById(onboardingId)).thenReturn(Optional.of(onboarding));
+        when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(school));
+        when(subscriptionRepository.findBySchoolId(schoolId)).thenReturn(List.of(subscription));
+        when(paymentService.initiatePayment(any())).thenReturn(InitiatePaymentResponse.builder()
+                .transactionCode("TXN-K").amount(new BigDecimal("59000.00")).currency("INR")
+                .paymentProvider(PaymentProvider.MANUAL).status(PaymentStatus.INITIATED).build());
+
+        workflowService.initiatePayment(onboardingId, WorkflowPaymentInitiateRequest.builder()
+                .paymentProvider(PaymentProvider.MANUAL).build());
+
+        org.mockito.ArgumentCaptor<com.vidya.master.payment.dto.InitiatePaymentRequest> captor =
+                org.mockito.ArgumentCaptor.forClass(com.vidya.master.payment.dto.InitiatePaymentRequest.class);
+        verify(paymentService).initiatePayment(captor.capture());
+        assertThat(captor.getValue().getIdempotencyKey())
+                .isEqualTo("ONB-PAY-" + onboarding.getOnboardingCode() + "-SUB-12345678-MANUAL");
+        assertThat(captor.getValue().getSubscriptionId()).isEqualTo(subscription.getId());
     }
 
     // -------------------------------------------------------------------------

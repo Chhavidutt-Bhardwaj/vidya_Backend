@@ -1,5 +1,6 @@
 package com.vidya.master.payment.gateway.razorpay;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vidya.master.payment.entity.PaymentMethod;
@@ -147,13 +148,16 @@ public class RazorpayPaymentGateway implements PaymentGatewayProvider {
                 return WebhookProcessingResult.builder().handled(false).failureReason("Invalid webhook signature").build();
             }
 
-            JsonNode root = objectMapper.readTree(payload);
+            JsonNode root = objectMapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(payload);
             String event = root.path("event").asText();
             JsonNode paymentEntity = root.path("payload").path("payment").path("entity");
 
             String paymentId = paymentEntity.path("id").asText(null);
             String orderId = paymentEntity.path("order_id").asText(null);
             String methodStr = paymentEntity.path("method").asText("UPI").toUpperCase();
+            // Razorpay reports the payment amount in the currency's smallest unit (paise for INR).
+            String currency = textOrNull(paymentEntity.path("currency"));
+            BigDecimal amount = minorUnitsToAmount(paymentEntity.path("amount"), currency);
 
             PaymentMethod method;
             try {
@@ -162,15 +166,17 @@ public class RazorpayPaymentGateway implements PaymentGatewayProvider {
                 method = PaymentMethod.OTHER;
             }
 
-            PaymentStatus status = "payment.captured".equalsIgnoreCase(event) ? PaymentStatus.SUCCESS :
-                                   "payment.failed".equalsIgnoreCase(event) ? PaymentStatus.FAILED : PaymentStatus.PENDING;
+            PaymentStatus status = statusOf(event);
 
             return WebhookProcessingResult.builder()
                     .handled(true)
                     .providerOrderId(orderId)
                     .providerTransactionId(paymentId)
                     .status(status)
+                    .providerEvent(textOrNull(root.path("event")))
                     .paymentMethod(method)
+                    .amount(amount)
+                    .currency(currency)
                     .rawPayload(objectMapper.convertValue(root, Map.class))
                     .build();
         } catch (Exception e) {
@@ -180,6 +186,44 @@ public class RazorpayPaymentGateway implements PaymentGatewayProvider {
                     .failureReason("Webhook parsing failed: " + e.getMessage())
                     .build();
         }
+    }
+
+    /**
+     * Payment status a Razorpay event reports: {@code payment.captured} is SUCCESS, {@code payment.failed} is FAILED and
+     * {@code payment.authorized} (authorized, not yet captured) is PENDING. Every other event (orders, refunds, disputes,
+     * unknown names) reports no payment status and returns null, so it can never move a payment.
+     */
+    public static PaymentStatus statusOf(String event) {
+        if ("payment.captured".equalsIgnoreCase(event)) {
+            return PaymentStatus.SUCCESS;
+        }
+        if ("payment.failed".equalsIgnoreCase(event)) {
+            return PaymentStatus.FAILED;
+        }
+        if ("payment.authorized".equalsIgnoreCase(event)) {
+            return PaymentStatus.PENDING;
+        }
+        return null;
+    }
+
+    private static String textOrNull(JsonNode node) {
+        return node == null || node.isMissingNode() || node.isNull() || node.asText().isBlank() ? null : node.asText();
+    }
+
+    /** Integral minor units to a decimal amount; null when the provider sent no integral amount. */
+    static BigDecimal minorUnitsToAmount(JsonNode node, String currency) {
+        if (node == null || !node.isIntegralNumber()) {
+            return null;
+        }
+        int digits = 2;
+        if (currency != null) {
+            try {
+                digits = Math.max(0, java.util.Currency.getInstance(currency.trim().toUpperCase()).getDefaultFractionDigits());
+            } catch (IllegalArgumentException unknownCurrency) {
+                return null;
+            }
+        }
+        return new BigDecimal(node.bigIntegerValue()).movePointLeft(digits);
     }
 
     private static boolean isBlank(String value) {

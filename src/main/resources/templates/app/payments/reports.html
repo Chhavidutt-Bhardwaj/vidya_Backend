@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Platform payment reports (/app/payments/reports). Read only: the filter form is a GET search and the exports are GET
+  downloads; nothing here changes data. Every figure is per currency (never added across currencies) and actual money
+  (manual payments; gateway payments only when the gateways are live) is always kept apart from simulated gateway money.
+  Model: view, tabs, exports, query (AccessListQuery), filters, failed, gatewaysLive, providers, pageSizes, and per view
+  summary (Summary), snapshot (List<SnapshotRow>) or rows (Page<SchoolRow> / Page<RefundRow>).
+-->
+<main class="vd-content vd-access vd-plans vd-subs vd-payments">
+    <div class="vd-alert vd-alert-warning" role="note" data-field="simulated-note" th:unless="${gatewaysLive}">
+        Razorpay, Cashfree and the other gateways are <strong>simulated</strong>: their amounts are test records, shown apart
+        as <em>simulated</em>, and never counted as money collected or returned. Only manual (offline) payments are actual money.
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-rep-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-rep-title">Payment reports</h2>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-secondary btn-sm" th:href="@{/app/payments}" data-action="payments">All payments</a>
+                <a class="btn btn-outline-secondary btn-sm" th:href="@{/app/payments/reconciliation}" data-action="reconciliation">Reconciliation</a>
+            </div>
+        </div>
+
+        <form class="vd-filters" method="get" th:action="@{/app/payments/reports}" role="search" aria-label="Report filters">
+            <input type="hidden" name="view" th:value="${view}" th:if="${view != 'summary'}">
+            <div class="vd-onb-date">
+                <label class="form-label vd-filter-label" for="vd-from">From</label>
+                <input type="date" id="vd-from" name="from" class="form-control" min="2000-01-01" max="2100-12-31"
+                       th:value="${filters.params['from']}">
+            </div>
+            <div class="vd-onb-date">
+                <label class="form-label vd-filter-label" for="vd-to">to</label>
+                <input type="date" id="vd-to" name="to" class="form-control" min="2000-01-01" max="2100-12-31"
+                       th:value="${filters.params['to']}">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-school">School code</label>
+                <input type="text" id="vd-school" name="school" class="form-control" maxlength="50" placeholder="School code"
+                       th:value="${filters.params['school']}" autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-provider">Provider</label>
+                <select id="vd-provider" name="provider" class="form-select">
+                    <option value="">All providers</option>
+                    <option th:each="p : ${providers}" th:value="${p.name()}" th:text="${vh.label(p)}"
+                            th:selected="${filters.params['provider'] == p.name()}">Provider</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-currency">Currency</label>
+                <input type="text" id="vd-currency" name="currency" class="form-control" maxlength="3" size="6" placeholder="Currency"
+                       th:value="${filters.params['currency']}" autocomplete="off">
+            </div>
+            <div th:if="${view == 'schools' or view == 'refunds'}">
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'" th:selected="${query.size() == n}">20</option>
+                </select>
+            </div>
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/payments/reports(view=${view == 'summary' ? null : view})}"
+                   th:if="${filters.params['from'] != null or filters.params['to'] != null or filters.params['school'] != null or filters.params['provider'] != null or filters.params['currency'] != null}"
+                   data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+        <p class="vd-cell-sub mb-2">Days are India time (IST). Without dates the report covers all time.</p>
+        <div class="vd-notice vd-notice-warning" th:if="${filters.dateError != null}" th:text="${filters.dateError}" data-field="date-error" role="alert">Date error</div>
+        <div class="vd-notice vd-notice-warning" th:if="${filters.schoolError != null}" th:text="${filters.schoolError}" data-field="school-error" role="alert">School error</div>
+        <div class="vd-notice vd-notice-warning" th:if="${filters.currencyError != null}" th:text="${filters.currencyError}" data-field="currency-error" role="alert">Currency error</div>
+        <p class="vd-cell-sub" th:if="${filters.school != null}" data-field="school-filter">
+            Showing payments of <span class="vd-cell-title" th:text="${filters.school.name}">School</span>
+            <code th:text="${filters.school.code}">CODE</code>.
+        </p>
+
+        <nav class="vd-tabs" aria-label="Report sections">
+            <a class="vd-tab" th:each="t : ${tabs}" th:href="${t.value}" th:classappend="${view == t.key} ? 'active'"
+               th:aria-current="${view == t.key} ? 'page' : null" th:data-tab="${t.key}"
+               th:text="${t.key == 'summary' ? 'Payment summary' : t.key == 'snapshot' ? 'Status snapshot' : t.key == 'providers' ? 'By provider' : t.key == 'schools' ? 'By school' : 'Refunds'}">Tab</a>
+        </nav>
+
+        <div class="d-flex justify-content-end mb-2" th:if="${exports[view] != null}">
+            <a class="btn btn-outline-secondary btn-sm" th:href="${exports[view]}" data-action="export" download>Export CSV</a>
+        </div>
+
+        <div class="vd-results" data-vd-results>
+        <th:block th:if="${failed}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+        <th:block th:unless="${failed}">
+
+        <!-- ===================== R1: payment summary (flow) ===================== -->
+        <div th:if="${view == 'summary'}" data-section="summary">
+            <p class="vd-cell-sub">
+                <strong>Flow report:</strong> each figure uses its own event time — initiated by initiation time; collected,
+                failed and cancelled by completion time; refunds by refund time; open = initiated in the period and still open.
+                Gross collected includes payments refunded since; refunds are shown separately and net = gross − refunds.
+            </p>
+            <th:block th:if="${summary.empty()}"><div th:replace="~{fragments/states :: empty('No payment activity in this period.')}"></div></th:block>
+            <div class="table-responsive mb-3" th:each="c : ${summary.currencies}" th:data-currency="${c.currency}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="vd-card-title" th:text="${c.currency}">INR</caption>
+                    <thead><tr>
+                        <th scope="col">Figure</th>
+                        <th scope="col" class="text-end" th:text="${gatewaysLive} ? 'Actual — manual' : 'Actual — manual payments'">Actual</th>
+                        <th scope="col" class="text-end" th:text="${gatewaysLive} ? 'Actual — gateways' : 'Simulated — gateways (not money)'">Simulated</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="m : ${ {'initiated','gross','refunded','failed','cancelled','open'} }" th:data-metric="${m}">
+                        <th scope="row" class="fw-normal"
+                            th:text="${m == 'initiated' ? 'Initiated' : m == 'gross' ? 'Gross collected' : m == 'refunded' ? 'Refunded' : m == 'failed' ? 'Failed' : m == 'cancelled' ? 'Cancelled' : 'Open (still initiated or pending)'}">Metric</th>
+                        <td class="text-end text-nowrap" data-field="actual"
+                            th:with="x=${m == 'initiated' ? c.actual.initiated : m == 'gross' ? c.actual.gross : m == 'refunded' ? c.actual.refunded : m == 'failed' ? c.actual.failed : m == 'cancelled' ? c.actual.cancelled : c.actual.open}"
+                            th:text="${x.count} + ' · ' + ${vh.money(x.amount, c.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="simulated"
+                            th:with="x=${m == 'initiated' ? c.simulated.initiated : m == 'gross' ? c.simulated.gross : m == 'refunded' ? c.simulated.refunded : m == 'failed' ? c.simulated.failed : m == 'cancelled' ? c.simulated.cancelled : c.simulated.open}"
+                            th:text="${x.count} + ' · ' + ${vh.money(x.amount, c.currency)}">0</td>
+                    </tr>
+                    <tr data-metric="net">
+                        <th scope="row">Net collected (gross − refunded)</th>
+                        <td class="text-end text-nowrap fw-semibold" data-field="actual" th:text="${vh.money(c.actual.net(), c.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="simulated" th:text="${vh.money(c.simulated.net(), c.currency)}">0</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ===================== status snapshot ===================== -->
+        <div th:if="${view == 'snapshot'}" data-section="snapshot">
+            <p class="vd-cell-sub"><strong>Status snapshot, not an event flow:</strong> the payments initiated in the period,
+                grouped by the status they have now.</p>
+            <th:block th:if="${snapshot.isEmpty()}"><div th:replace="~{fragments/states :: empty('No payment was initiated in this period.')}"></div></th:block>
+            <div class="table-responsive" th:unless="${snapshot.isEmpty()}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="visually-hidden">Status snapshot</caption>
+                    <thead><tr>
+                        <th scope="col">Currency</th><th scope="col">Current status</th>
+                        <th scope="col" class="text-end">Actual</th>
+                        <th scope="col" class="text-end" th:text="${gatewaysLive} ? 'Gateways' : 'Simulated (not money)'">Simulated</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="s : ${snapshot}" th:data-row="${s.currency + ':' + s.status}">
+                        <td th:text="${s.currency}">INR</td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${sv.paymentTone(s.status)}" th:text="${vh.label(s.status)}">Status</span></td>
+                        <td class="text-end text-nowrap" data-field="actual" th:text="${s.actual.count} + ' · ' + ${vh.money(s.actual.amount, s.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="simulated" th:text="${s.simulated.count} + ' · ' + ${vh.money(s.simulated.amount, s.currency)}">0</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ===================== R2: by provider ===================== -->
+        <div th:if="${view == 'providers'}" data-section="providers">
+            <p class="vd-cell-sub">Flow figures per provider and currency (same event times as the summary). Each cell is
+                count · amount.</p>
+            <th:block th:if="${summary.providers.isEmpty()}"><div th:replace="~{fragments/states :: empty('No payment activity in this period.')}"></div></th:block>
+            <div class="table-responsive" th:unless="${summary.providers.isEmpty()}">
+                <table class="table vd-table vd-table-wide align-middle mb-0">
+                    <caption class="visually-hidden">Payments by provider</caption>
+                    <thead><tr>
+                        <th scope="col">Provider</th><th scope="col">Currency</th>
+                        <th scope="col" class="text-end">Initiated</th><th scope="col" class="text-end">Gross collected</th>
+                        <th scope="col" class="text-end">Refunded</th><th scope="col" class="text-end">Net</th>
+                        <th scope="col" class="text-end">Failed</th><th scope="col" class="text-end">Cancelled</th>
+                        <th scope="col" class="text-end">Open</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${summary.providers}" th:data-row="${r.provider + ':' + r.currency}">
+                        <td><span th:text="${vh.label(r.provider)}">Manual</span>
+                            <span class="vd-pill vd-tone-success ms-1" th:if="${r.actual}" data-field="actual">Actual</span>
+                            <span class="vd-pill vd-tone-warning ms-1" th:unless="${r.actual}" data-field="simulated">Simulated</span></td>
+                        <td th:text="${r.currency}">INR</td>
+                        <td class="text-end text-nowrap" th:text="${r.figures.initiated.count} + ' · ' + ${vh.money(r.figures.initiated.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="gross" th:text="${r.figures.gross.count} + ' · ' + ${vh.money(r.figures.gross.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="refunded" th:text="${r.figures.refunded.count} + ' · ' + ${vh.money(r.figures.refunded.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="net" th:text="${vh.money(r.figures.net(), r.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${r.figures.failed.count} + ' · ' + ${vh.money(r.figures.failed.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${r.figures.cancelled.count} + ' · ' + ${vh.money(r.figures.cancelled.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${r.figures.open.count} + ' · ' + ${vh.money(r.figures.open.amount, r.currency)}">0</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <!-- ===================== R3: by school ===================== -->
+        <div th:if="${view == 'schools'}" data-section="schools">
+            <p class="vd-cell-sub">One row per school and currency. Collected money is split into actual and simulated;
+                each cell is count · amount.</p>
+            <th:block th:if="${rows == null or rows.content.isEmpty()}"><div th:replace="~{fragments/states :: empty('No payment activity in this period.')}"></div></th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table vd-table-wide align-middle mb-0">
+                    <caption class="visually-hidden">Payments by school</caption>
+                    <thead><tr>
+                        <th scope="col" th:aria-sort="${query.ariaSort('school')}"><a class="vd-sort" th:href="@{${query.sortUrl('school')}}" th:classappend="${query.sort() == 'school'} ? 'is-sorted'">School</a></th>
+                        <th scope="col">Currency</th>
+                        <th scope="col" class="text-end" th:aria-sort="${query.ariaSort('actual')}"><a class="vd-sort" th:href="@{${query.sortUrl('actual')}}" th:classappend="${query.sort() == 'actual'} ? 'is-sorted'">Actual gross</a></th>
+                        <th scope="col" class="text-end">Actual refunded</th>
+                        <th scope="col" class="text-end">Actual net</th>
+                        <th scope="col" class="text-end" th:aria-sort="${query.ariaSort('simulated')}"><a class="vd-sort" th:href="@{${query.sortUrl('simulated')}}" th:classappend="${query.sort() == 'simulated'} ? 'is-sorted'">Simulated gross</a></th>
+                        <th scope="col" class="text-end">Simulated refunded</th>
+                        <th scope="col" class="text-end" th:aria-sort="${query.ariaSort('initiated')}"><a class="vd-sort" th:href="@{${query.sortUrl('initiated')}}" th:classappend="${query.sort() == 'initiated'} ? 'is-sorted'">Initiated</a></th>
+                        <th scope="col" class="text-end">Failed</th>
+                        <th scope="col" class="text-end">Cancelled</th>
+                        <th scope="col" class="text-end">Open</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${rows.content}" th:data-row="${(r.school.code ?: '') + ':' + r.currency}">
+                        <td><a th:if="${r.school.code != null}" th:href="@{/app/schools/{c}(c=${r.school.code})}" th:text="${r.school.name}" data-field="school-link">School</a>
+                            <span th:unless="${r.school.code != null}" th:text="${r.school.name}">Unknown school</span>
+                            <div class="vd-cell-sub" th:if="${r.school.code != null}"><code th:text="${r.school.code}">CODE</code></div></td>
+                        <td th:text="${r.currency}">INR</td>
+                        <td class="text-end text-nowrap" data-field="actual-gross" th:text="${r.actualGross.count} + ' · ' + ${vh.money(r.actualGross.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="actual-refunded" th:text="${r.actualRefunded.count} + ' · ' + ${vh.money(r.actualRefunded.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap fw-semibold" data-field="actual-net" th:text="${vh.money(r.actualNet(), r.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="simulated-gross" th:text="${r.simulatedGross.count} + ' · ' + ${vh.money(r.simulatedGross.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="simulated-refunded" th:text="${r.simulatedRefunded.count} + ' · ' + ${vh.money(r.simulatedRefunded.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${r.initiated.count} + ' · ' + ${vh.money(r.initiated.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${r.failed.count} + ' · ' + ${vh.money(r.failed.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${r.cancelled.count} + ' · ' + ${vh.money(r.cancelled.amount, r.currency)}">0</td>
+                        <td class="text-end text-nowrap" th:text="${r.open.count} + ' · ' + ${vh.money(r.open.amount, r.currency)}">0</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+        </div>
+
+        <!-- ===================== R6: refunds ===================== -->
+        <div th:if="${view == 'refunds'}" data-section="refunds">
+            <p class="vd-cell-sub">Payments refunded in the period, dated by the refund's audit entry. Refunds do not change the
+                subscription or the onboarding application. The offline reference itself is never shown.</p>
+            <div class="table-responsive mb-3" th:unless="${summary.refundTotals().isEmpty()}">
+                <table class="table vd-table align-middle mb-0" data-section="refund-totals">
+                    <caption class="visually-hidden">Refund totals</caption>
+                    <thead><tr><th scope="col">Currency</th><th scope="col" class="text-end">Actual refunds</th>
+                        <th scope="col" class="text-end" th:text="${gatewaysLive} ? 'Gateway refunds' : 'Simulated refunds (no money returned)'">Simulated</th></tr></thead>
+                    <tbody>
+                    <tr th:each="t : ${summary.refundTotals()}" th:data-currency="${t.currency}">
+                        <td th:text="${t.currency}">INR</td>
+                        <td class="text-end text-nowrap" data-field="actual" th:text="${t.actual.count} + ' · ' + ${vh.money(t.actual.amount, t.currency)}">0</td>
+                        <td class="text-end text-nowrap" data-field="simulated" th:text="${t.simulated.count} + ' · ' + ${vh.money(t.simulated.amount, t.currency)}">0</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <th:block th:if="${rows == null or rows.content.isEmpty()}"><div th:replace="~{fragments/states :: empty('No payment was refunded in this period.')}"></div></th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table vd-table-wide align-middle mb-0">
+                    <caption class="visually-hidden">Refunded payments</caption>
+                    <thead><tr>
+                        <th scope="col">Transaction</th><th scope="col">School</th><th scope="col" class="text-end">Amount</th>
+                        <th scope="col">Provider</th><th scope="col">Refunded</th><th scope="col">Refund id</th>
+                        <th scope="col">Offline reference</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${rows.content}" th:data-payment="${r.transactionCode}">
+                        <td><a class="vd-cell-title" th:href="@{/app/payments/{id}(id=${r.paymentId})}" th:text="${r.transactionCode}" data-field="detail-link">TXN</a></td>
+                        <td><a th:if="${r.school.code != null}" th:href="@{/app/schools/{c}(c=${r.school.code})}" th:text="${r.school.name}">School</a>
+                            <span th:unless="${r.school.code != null}" th:text="${r.school.name}">Unknown school</span></td>
+                        <td class="text-end text-nowrap" th:text="${vh.money(r.amount, r.currency)}">0</td>
+                        <td><span th:text="${vh.label(r.provider)}">Manual</span>
+                            <span class="vd-pill vd-tone-warning ms-1" th:unless="${r.actual}" data-field="simulated">Simulated</span></td>
+                        <td class="vd-cell-sub"><span th:text="${vh.dateTime(r.refundedAt)}">when</span>
+                            <div th:unless="${r.refundTimeFromAudit}" data-field="time-fallback">(last update; no refund audit entry)</div></td>
+                        <td class="vd-cell-sub" th:text="${r.refundId ?: '—'}">id</td>
+                        <td data-field="offline" th:text="${r.provider != null and r.provider.name() == 'MANUAL'} ? (${r.offlineReferenceRecorded} ? 'Recorded' : 'Not recorded') : '—'">Recorded</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+            <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+        </div>
+
+        </th:block>
+        </div>
+    </section>
+</main>
+</body>
+</html>

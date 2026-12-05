@@ -5,6 +5,7 @@ import com.vidya.master.school.entity.BoardAffiliationStatus;
 import com.vidya.master.school.entity.BoardAffiliationType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -29,6 +30,7 @@ public record SchoolBoardAffiliationRequest(
         Boolean isPrimaryBoard,
 
         @Size(max = 500, message = "Affiliation letter URL must not exceed 500 characters")
+        @Pattern(regexp = "^(?i)https?://[^\\s<>\"]+$", message = "Affiliation letter URL must be an http:// or https:// link")
         String affiliationLetterUrl,
 
         BoardAffiliationStatus status

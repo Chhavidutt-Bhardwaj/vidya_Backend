@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Page title area, from the ${page} model attribute (com.vidya.web.layout.WebPage). -->
+<div th:fragment="header" th:if="${page != null}" class="vd-page-header">
+    <nav aria-label="Breadcrumb" th:if="${page.breadcrumbs != null and !page.breadcrumbs.isEmpty()}">
+        <ol class="breadcrumb vd-breadcrumb">
+            <li class="breadcrumb-item" th:each="crumb : ${page.breadcrumbs}"
+                th:classappend="${crumb.href == null} ? 'active'"
+                th:aria-current="${crumb.href == null} ? 'page' : null">
+                <a th:if="${crumb.href != null}" th:href="@{${crumb.href}}" th:text="${crumb.label}">Home</a>
+                <span th:if="${crumb.href == null}" th:text="${crumb.label}">Page</span>
+            </li>
+        </ol>
+    </nav>
+    <div class="vd-eyebrow" th:if="${page.eyebrow != null}" th:text="${page.eyebrow}">Workspace</div>
+    <h1 class="vd-page-title" th:text="${page.title}">Title</h1>
+    <p class="vd-page-subtitle" th:if="${page.subtitle != null}" th:text="${page.subtitle}">Subtitle</p>
+</div>
+</body>
+</html>

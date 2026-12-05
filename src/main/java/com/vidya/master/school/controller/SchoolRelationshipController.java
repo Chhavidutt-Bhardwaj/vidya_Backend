@@ -12,6 +12,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -28,10 +29,17 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/api/v1")
 @RequiredArgsConstructor
+/*
+ * Authorization (added in Step 3.3; these endpoints previously accepted any signed-in user):
+ * assigning relationship managers and workload limits is platform-only; reading a school's
+ * relationship needs access to that school; community lists are open to platform admins and members of
+ * that community; hub lists are platform-only.
+ */
 public class SchoolRelationshipController {
 
     private final SchoolRelationshipService relationshipService;
 
+    @PreAuthorize("hasAuthority('SCHOOL_UPDATE') and (hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
     @PostMapping("/schools/{schoolId}/relationship/assign-rm")
     public ResponseEntity<ApiResponse<SchoolRelationshipResponse>> assignRelationshipManager(
             @PathVariable UUID schoolId,
@@ -44,6 +52,7 @@ public class SchoolRelationshipController {
         ));
     }
 
+    @PreAuthorize("hasAuthority('SCHOOL_UPDATE') and (hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
     @PostMapping("/schools/{schoolId}/relationship/auto-assign-nearest")
     public ResponseEntity<ApiResponse<SchoolRelationshipResponse>> autoAssignNearest(
             @PathVariable UUID schoolId) {
@@ -55,6 +64,7 @@ public class SchoolRelationshipController {
         ));
     }
 
+    @PreAuthorize("hasAuthority('SCHOOL_READ') and @tenantAuthorizationService.canAccessSchool(authentication, #schoolId)")
     @GetMapping("/schools/{schoolId}/relationship")
     public ResponseEntity<ApiResponse<SchoolRelationshipResponse>> getSchoolRelationship(
             @PathVariable UUID schoolId) {
@@ -66,6 +76,7 @@ public class SchoolRelationshipController {
         ));
     }
 
+    @PreAuthorize("hasAuthority('SCHOOL_READ') and ((hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN')) or @tenantAuthorizationService.isCommunityMember(authentication, #communityId))")
     @GetMapping("/communities/{communityId}/assigned-schools")
     public ResponseEntity<PagedApiResponse<SchoolRelationshipResponse>> listAssignedSchoolsForCommunity(
             @PathVariable UUID communityId,
@@ -78,6 +89,7 @@ public class SchoolRelationshipController {
         ));
     }
 
+    @PreAuthorize("hasAuthority('SCHOOL_READ') and (hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
     @GetMapping("/hubs/{hubId}/assigned-schools")
     public ResponseEntity<PagedApiResponse<SchoolRelationshipResponse>> listAssignedSchoolsForHub(
             @PathVariable UUID hubId,
@@ -90,6 +102,7 @@ public class SchoolRelationshipController {
         ));
     }
 
+    @PreAuthorize("hasAuthority('COMMUNITY_UPDATE') and (hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
     @org.springframework.web.bind.annotation.PatchMapping("/communities/{communityId}/workload-limits")
     public ResponseEntity<ApiResponse<Void>> updateWorkloadLimits(
             @PathVariable UUID communityId,

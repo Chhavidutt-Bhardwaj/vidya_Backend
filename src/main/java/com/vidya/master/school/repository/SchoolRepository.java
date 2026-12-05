@@ -11,6 +11,8 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.util.List;
+
 import java.util.Optional;
 import java.util.UUID;
 
@@ -33,6 +35,10 @@ public interface SchoolRepository extends JpaRepository<School, UUID>, JpaSpecif
     long countByStatus(SchoolStatus status);
 
     long countByTenantIdIsNotNull();
+
+    /** Number of schools per status, in one query: rows of {@code [status, count]}. */
+    @Query("SELECT s.status, COUNT(s) FROM School s GROUP BY s.status")
+    List<Object[]> countGroupedByStatus();
 
     @Query("SELECT s FROM School s WHERE " +
             "(CAST(:status AS string) IS NULL OR s.status = :status) AND " +

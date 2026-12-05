@@ -157,4 +157,29 @@ class SubscriptionPlanServiceTest {
         assertThat(samplePlan.getStatus()).isEqualTo(PlanStatus.DEPRECATED);
         assertThat(samplePlan.getEffectiveTo()).isEqualTo(LocalDate.now());
     }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "publishPlan refuses a {0} plan and leaves it unchanged")
+    @org.junit.jupiter.params.provider.EnumSource(value = PlanStatus.class, names = {"ACTIVE", "DEPRECATED", "ARCHIVED"})
+    void publishPlan_OnlyFromDraft(PlanStatus status) {
+        samplePlan.setStatus(status);
+        when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(samplePlan));
+
+        assertThatThrownBy(() -> subscriptionPlanService.publishPlan(planId))
+                .isInstanceOf(com.vidya.common.exception.InvalidStateTransitionException.class);
+        assertThat(samplePlan.getStatus()).isEqualTo(status);
+        org.mockito.Mockito.verify(subscriptionPlanRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "deprecatePlan refuses a {0} plan and leaves it unchanged")
+    @org.junit.jupiter.params.provider.EnumSource(value = PlanStatus.class, names = {"DRAFT", "DEPRECATED", "ARCHIVED"})
+    void deprecatePlan_OnlyFromActive(PlanStatus status) {
+        samplePlan.setStatus(status);
+        when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(samplePlan));
+
+        assertThatThrownBy(() -> subscriptionPlanService.deprecatePlan(planId))
+                .isInstanceOf(com.vidya.common.exception.InvalidStateTransitionException.class);
+        assertThat(samplePlan.getStatus()).isEqualTo(status);
+        assertThat(samplePlan.getEffectiveTo()).isNull();
+        org.mockito.Mockito.verify(subscriptionPlanRepository, org.mockito.Mockito.never()).save(any());
+    }
 }

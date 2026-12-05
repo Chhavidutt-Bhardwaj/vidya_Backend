@@ -10,6 +10,7 @@ import com.vidya.master.payment.dto.PaymentRefundRequest;
 import com.vidya.master.payment.dto.PaymentRefundResponse;
 import com.vidya.master.payment.dto.PaymentTransactionResponse;
 import com.vidya.master.payment.dto.VerifyPaymentRequest;
+import com.vidya.master.payment.security.PaymentAccess;
 import com.vidya.master.payment.service.PaymentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -39,7 +40,7 @@ public class PaymentController {
 
     private final PaymentService paymentService;
 
-    @PreAuthorize("hasAuthority('PAYMENT_CREATE') and @tenantAuthorizationService.canAccessSchool(authentication, #request.schoolId)")
+    @PreAuthorize(PaymentAccess.INITIATE)
     @PostMapping("/initiate")
     @Operation(summary = "Initiate a payment transaction with Razorpay, Cashfree, or Manual gateway")
     public ResponseEntity<ApiResponse<InitiatePaymentResponse>> initiatePayment(
@@ -49,7 +50,7 @@ public class PaymentController {
                 .body(ApiResponse.success(ApiResponseCode.PAYMENT_INITIATED, "Payment initiated successfully", response));
     }
 
-    @PreAuthorize("isAuthenticated()")
+    @PreAuthorize(PaymentAccess.VERIFY)
     @PostMapping("/verify")
     @Operation(summary = "Verify gateway payment completion token / signature")
     public ResponseEntity<ApiResponse<PaymentTransactionResponse>> verifyPayment(
@@ -58,7 +59,7 @@ public class PaymentController {
         return ResponseEntity.ok(ApiResponse.success(ApiResponseCode.PAYMENT_VERIFIED, "Payment verified successfully", response));
     }
 
-    @PreAuthorize("hasAuthority('PAYMENT_MANUAL_CONFIRM')")
+    @PreAuthorize(PaymentAccess.MANUAL_CONFIRM)
     @PostMapping("/manual/confirm")
     @Operation(summary = "Confirm an offline or manual payment by reference / cheque / bank transfer")
     public ResponseEntity<ApiResponse<PaymentTransactionResponse>> confirmManualPayment(

@@ -81,7 +81,6 @@ class PaymentControllerTest {
                 .paymentProvider(PaymentProvider.RAZORPAY)
                 .providerOrderId("order_rzp_123")
                 .providerTransactionId("pay_123")
-                .idempotencyKey("IDEM-123")
                 .paymentMethod(PaymentMethod.UPI)
                 .initiatedAt(Instant.now())
                 .completedAt(Instant.now())

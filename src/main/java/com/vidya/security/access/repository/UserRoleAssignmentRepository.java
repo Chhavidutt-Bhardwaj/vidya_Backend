@@ -19,6 +19,19 @@ public interface UserRoleAssignmentRepository extends JpaRepository<UserRoleAssi
 
     Optional<UserRoleAssignment> findByUserIdAndRoleId(UUID userId, UUID roleId);
 
+    /** Assignments (with role) of several users in one query: the user directory's role column. */
+    @Query("SELECT a FROM UserRoleAssignment a JOIN FETCH a.role WHERE a.userId IN :userIds")
+    List<UserRoleAssignment> findByUserIdInWithRole(@Param("userIds") java.util.Collection<UUID> userIds);
+
     @Query("SELECT DISTINCT a.userId FROM UserRoleAssignment a WHERE a.role.id = :roleId")
     List<UUID> findUserIdsByRoleId(@Param("roleId") UUID roleId);
+
+    /** Rows [roleId, count] of active assignments of the given roles. */
+    @Query("SELECT a.role.id, COUNT(a) FROM UserRoleAssignment a WHERE a.role.id IN :ids AND a.active = true GROUP BY a.role.id")
+    List<Object[]> countActiveByRoleIds(@Param("ids") java.util.Collection<UUID> ids);
+
+    /** Accounts of the given types holding at least one active assignment. */
+    @Query("SELECT COUNT(DISTINCT a.userId) FROM UserRoleAssignment a, com.vidya.security.entity.PlatformUser u "
+            + "WHERE u.id = a.userId AND a.active = true AND u.platformRole IN :types")
+    long countUsersWithAssignments(@Param("types") java.util.Collection<com.vidya.security.entity.PlatformRole> types);
 }

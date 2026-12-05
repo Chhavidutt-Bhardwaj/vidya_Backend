@@ -93,7 +93,7 @@ public class SchoolController {
         ));
     }
 
-    @PreAuthorize("(hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
+    @PreAuthorize("hasAuthority('SCHOOL_READ') and (hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
     @GetMapping("/stats")
     public ResponseEntity<ApiResponse<MasterStatsResponse>> getMasterStats() {
         MasterStatsResponse response = schoolService.getMasterStats();
@@ -104,7 +104,7 @@ public class SchoolController {
         ));
     }
 
-    @PreAuthorize("(hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
+    @PreAuthorize("hasAuthority('SCHOOL_READ') and (hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
     @GetMapping
     public ResponseEntity<PagedApiResponse<SchoolResponse>> getAllSchools(
             @RequestParam(required = false) SchoolStatus status,
@@ -134,12 +134,19 @@ public class SchoolController {
         ));
     }
 
-    @PreAuthorize("hasAuthority('SCHOOL_UPDATE') and (hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
+    /**
+     * Follows {@code SchoolStatusPolicy} (ACTIVE <-> SUSPENDED, ACTIVE/SUSPENDED -> DEACTIVATED,
+     * DEACTIVATED -> ARCHIVED; anything else is 422) and changes the school's tenant with it, so it also
+     * needs TENANT_SUSPEND. Audited.
+     */
+    @PreAuthorize("hasAuthority('SCHOOL_UPDATE') and hasAuthority('TENANT_SUSPEND') "
+            + "and (hasRole('PLATFORM_ADMIN') or hasRole('PLATFORM_SUPER_ADMIN'))")
     @PatchMapping("/{id}/status")
     public ResponseEntity<ApiResponse<SchoolResponse>> changeSchoolStatus(
             @PathVariable UUID id,
-            @RequestParam SchoolStatus status) {
-        SchoolResponse response = schoolService.changeSchoolStatus(id, status);
+            @RequestParam SchoolStatus status,
+            @RequestParam(required = false) @jakarta.validation.constraints.Size(max = 500) String reason) {
+        SchoolResponse response = schoolService.changeSchoolStatus(id, status, reason);
         return ResponseEntity.ok(ApiResponse.success(
                 ApiResponseCode.SCHOOL_ACTIVATED,
                 "School status updated successfully",

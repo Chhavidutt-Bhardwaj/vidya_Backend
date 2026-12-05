@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Edit an account's profile (/app/users/{code}/edit). Only name, e-mail and phone can be changed here;
+  account type, roles, status and security fields are changed by their own audited actions.
+  ${form.version} detects concurrent changes. Changing the e-mail ends the account's sessions.
+-->
+<main class="vd-content vd-users-form">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad vd-form-card" aria-labelledby="vd-edit-title">
+        <div class="vd-card-head"><h2 class="vd-card-title" id="vd-edit-title" th:text="'Profile of ' + ${p.fullName}">Profile</h2></div>
+        <div class="vd-alert vd-alert-error" role="alert" th:if="${formError != null}" th:text="${formError}" data-field="form-error">Error</div>
+
+        <form method="post" th:action="@{/app/users/{c}/edit(c=${p.userCode})}" novalidate data-vd-validate>
+            <input type="hidden" name="version" th:value="${form.version}">
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-first">First name (required)</label>
+                    <input class="form-control" id="vd-first" name="firstName" maxlength="100" required autocomplete="off"
+                           th:value="${form.firstName}">
+                    <div class="invalid-feedback">Enter a first name.</div>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-last">Last name (required)</label>
+                    <input class="form-control" id="vd-last" name="lastName" maxlength="100" required autocomplete="off"
+                           th:value="${form.lastName}">
+                    <div class="invalid-feedback">Enter a last name.</div>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-email">E-mail (required, used to sign in)</label>
+                    <input class="form-control" id="vd-email" name="email" type="email" maxlength="254" required autocomplete="off"
+                           th:value="${form.email}">
+                    <div class="invalid-feedback">Enter a valid e-mail address.</div>
+                    <div class="form-text">Changing the e-mail signs the account out everywhere.</div>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-phone">Mobile number</label>
+                    <input class="form-control" id="vd-phone" name="phone" type="tel" maxlength="20" autocomplete="off"
+                           pattern="\+?[0-9 ()\-]{7,20}" th:value="${form.phone}">
+                    <div class="invalid-feedback">Enter a valid phone number.</div>
+                </div>
+            </div>
+            <dl class="vd-dl mt-3">
+                <div><dt>Account type</dt><dd th:text="${uv.accountType(p.accountType)}">Type</dd></div>
+                <div><dt>User code</dt><dd><code th:text="${p.userCode}">USR</code></dd></div>
+            </dl>
+            <div class="vd-form-actions mt-3">
+                <a class="btn btn-outline-secondary" th:href="@{/app/users/{c}(c=${p.userCode})}">Cancel</a>
+                <button type="submit" class="btn btn-primary" data-loading-text="Saving">Save profile</button>
+            </div>
+        </form>
+    </section>
+</main>
+</body>
+</html>

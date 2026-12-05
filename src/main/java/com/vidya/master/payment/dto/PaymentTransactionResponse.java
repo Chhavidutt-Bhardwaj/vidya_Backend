@@ -11,9 +11,12 @@ import lombok.Setter;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Map;
 import java.util.UUID;
 
+/**
+ * Payment as returned by the REST API, including to school staff. The provider callback ({@code raw_callback}: gateway
+ * payloads, confirming staff member, staff notes) and the idempotency key are internal and are not included.
+ */
 @Getter
 @Setter
 @Builder
@@ -31,12 +34,10 @@ public class PaymentTransactionResponse {
     private PaymentProvider paymentProvider;
     private String providerTransactionId;
     private String providerOrderId;
-    private String idempotencyKey;
     private PaymentMethod paymentMethod;
     private String failureReason;
     private Instant initiatedAt;
     private Instant completedAt;
-    private Map<String, Object> rawCallback;
     private Instant createdAt;
     private Instant updatedAt;
 }

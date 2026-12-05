@@ -84,6 +84,7 @@ public class AccessControlService {
     private final SubscriptionFeatureRepository featureRepository;
     private final EffectiveAccessService effectiveAccessService;
     private final ApplicationEventPublisher eventPublisher;
+    private final SuperUserGuard superUserGuard;
 
     // ================================ PERMISSIONS ================================
 
@@ -302,6 +303,19 @@ public class AccessControlService {
                 .orElseThrow(() -> new ResourceNotFoundException("UserRoleAssignment", assignmentId));
         if (schoolScope != null && a.getRole().isGlobal() && a.getRole().getScope() == AccessScope.PLATFORM) {
             throw new AccessDeniedException("School administrators cannot remove platform roles");
+        }
+        if (a.getRole().isGrantsAllPermissions()) {
+            // Same rule as assigning it: only a super user may take the super-user role away, and never
+            // from the last usable super user.
+            if (!actorAccess().superUser()) {
+                throw new AccessDeniedException("Only a super user can remove the super-user role");
+            }
+            PlatformUser target = loadTargetUser(userId, schoolScope);
+            boolean superByAccountType = roleRepository.findGlobalByCode(target.getPlatformRole().name())
+                    .map(r -> r.isActive() && r.isGrantsAllPermissions()).orElse(false);
+            if (!superByAccountType && a.isEffective(Instant.now()) && SuperUserGuard.canSignIn(target)) {
+                superUserGuard.requireAnotherUsableSuperUser(userId);
+            }
         }
         assignmentRepository.delete(a);
         eventPublisher.publishEvent(AccessChangedEvent.user(userId, "Role removed: " + a.getRole().getCode()));

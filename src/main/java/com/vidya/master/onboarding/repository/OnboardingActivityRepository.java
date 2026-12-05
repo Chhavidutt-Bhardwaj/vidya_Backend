@@ -14,4 +14,9 @@ import java.util.UUID;
 public interface OnboardingActivityRepository extends JpaRepository<OnboardingActivity, UUID> {
 
     List<OnboardingActivity> findByOnboardingIdOrderByCreatedAtDesc(UUID onboardingId);
+
+    /** Most recent activity across all applications, with application and school (overview feed). */
+    @org.springframework.data.jpa.repository.Query("SELECT a FROM OnboardingActivity a JOIN FETCH a.onboarding o "
+            + "LEFT JOIN FETCH o.school ORDER BY a.createdAt DESC")
+    List<OnboardingActivity> findRecent(org.springframework.data.domain.Pageable pageable);
 }

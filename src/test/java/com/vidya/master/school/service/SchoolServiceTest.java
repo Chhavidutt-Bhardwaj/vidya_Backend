@@ -60,6 +60,12 @@ class SchoolServiceTest {
     @Mock
     private SchoolOnboardingRepository schoolOnboardingRepository;
 
+    @Mock
+    private com.vidya.tenant.registry.TenantRegistryService tenantRegistryService;
+
+    @Mock
+    private com.vidya.master.audit.service.AdminAuditService auditService;
+
     @Spy
     private SchoolMapper schoolMapper = new SchoolMapper();
 
@@ -202,13 +208,18 @@ class SchoolServiceTest {
 
         when(schoolRepository.findWithFilters(eq(SchoolStatus.ACTIVE), eq(SchoolBoard.CBSE), eq("Delhi"), eq(pageable)))
                 .thenReturn(page);
-        when(schoolBranchRepository.countBySchoolId(schoolId)).thenReturn(1L);
-        when(schoolBranchRepository.findBySchoolIdAndMainBranchTrue(schoolId)).thenReturn(Optional.of(sampleBranch));
+        when(schoolBranchRepository.countBySchoolIds(List.of(schoolId))).thenReturn(List.<Object[]>of(new Object[]{schoolId, 1L}));
+        when(schoolBranchRepository.findMainBranchesBySchoolIds(List.of(schoolId))).thenReturn(List.of(sampleBranch));
 
         Page<SchoolResponse> result = schoolService.getAllSchools(pageable, SchoolStatus.ACTIVE, SchoolBoard.CBSE, "Delhi");
 
         assertThat(result.getContent()).hasSize(1);
         assertThat(result.getContent().get(0).schoolName()).isEqualTo("Delhi Public Academy");
+        assertThat(result.getContent().get(0).branchCount()).isEqualTo(1L);
+        assertThat(result.getContent().get(0).mainBranch().branchCode()).isEqualTo("BRN-12345678");
+        // No per-school queries: counts and main branches come from the two batched queries.
+        org.mockito.Mockito.verify(schoolBranchRepository, org.mockito.Mockito.never()).countBySchoolId(any());
+        org.mockito.Mockito.verify(schoolBranchRepository, org.mockito.Mockito.never()).findBySchoolIdAndMainBranchTrue(any());
     }
 
     @Test
@@ -218,8 +229,8 @@ class SchoolServiceTest {
         Page<School> page = new PageImpl<>(List.of(sampleSchool), pageable, 1);
 
         when(schoolRepository.findAll(eq(pageable))).thenReturn(page);
-        when(schoolBranchRepository.countBySchoolId(schoolId)).thenReturn(1L);
-        when(schoolBranchRepository.findBySchoolIdAndMainBranchTrue(schoolId)).thenReturn(Optional.of(sampleBranch));
+        when(schoolBranchRepository.countBySchoolIds(List.of(schoolId))).thenReturn(List.<Object[]>of(new Object[]{schoolId, 1L}));
+        when(schoolBranchRepository.findMainBranchesBySchoolIds(List.of(schoolId))).thenReturn(List.of(sampleBranch));
 
         Page<SchoolResponse> result = schoolService.getAllSchools(pageable, null, null, null);
 
@@ -284,6 +295,80 @@ class SchoolServiceTest {
 
         assertThat(response).isNotNull();
         assertThat(sampleSchool.getStatus()).isEqualTo(SchoolStatus.SUSPENDED);
+    }
+
+    private com.vidya.master.tenant.entity.Tenant tenant(com.vidya.master.tenant.entity.TenantStatus status) throws Exception {
+        var ctor = com.vidya.master.tenant.entity.Tenant.class.getDeclaredConstructor();
+        ctor.setAccessible(true);
+        com.vidya.master.tenant.entity.Tenant t = ctor.newInstance();
+        t.setTenantCode("tenant_dpa");
+        t.setStatus(status);
+        return t;
+    }
+
+    @Test
+    @DisplayName("Suspending a school suspends its tenant, evicts the registry cache and is audited")
+    void suspendSuspendsTenant() throws Exception {
+        var t = tenant(com.vidya.master.tenant.entity.TenantStatus.ACTIVE);
+        when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(sampleSchool));
+        when(schoolRepository.save(any(School.class))).thenReturn(sampleSchool);
+        when(tenantRepository.findBySchoolId(schoolId)).thenReturn(Optional.of(t));
+
+        schoolService.changeSchoolStatus(schoolId, SchoolStatus.SUSPENDED, "Unpaid invoices");
+
+        assertThat(sampleSchool.getStatus()).isEqualTo(SchoolStatus.SUSPENDED);
+        assertThat(t.getStatus()).isEqualTo(com.vidya.master.tenant.entity.TenantStatus.SUSPENDED);
+        assertThat(t.getSuspendedAt()).isNotNull();
+        verify(tenantRepository).save(t);
+        verify(tenantRegistryService).evictCache("tenant_dpa"); // no transaction in a unit test: evicted at once
+        verify(auditService).record(eq("SCHOOL"), eq(schoolId),
+                eq(com.vidya.master.audit.service.AdminAuditService.Action.STATUS_CHANGE), any(), any());
+    }
+
+    @Test
+    @DisplayName("Reactivating restores a suspended tenant")
+    void reactivateRestoresTenant() throws Exception {
+        sampleSchool.setStatus(SchoolStatus.SUSPENDED);
+        var t = tenant(com.vidya.master.tenant.entity.TenantStatus.SUSPENDED);
+        t.setSuspendedAt(java.time.Instant.now());
+        when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(sampleSchool));
+        when(schoolRepository.save(any(School.class))).thenReturn(sampleSchool);
+        when(tenantRepository.findBySchoolId(schoolId)).thenReturn(Optional.of(t));
+
+        schoolService.changeSchoolStatus(schoolId, SchoolStatus.ACTIVE, null);
+
+        assertThat(t.getStatus()).isEqualTo(com.vidya.master.tenant.entity.TenantStatus.ACTIVE);
+        assertThat(t.getSuspendedAt()).isNull();
+    }
+
+    @Test
+    @DisplayName("Reactivating never activates a tenant that is not suspended")
+    void reactivateLeavesProvisioningTenant() throws Exception {
+        sampleSchool.setStatus(SchoolStatus.SUSPENDED);
+        var t = tenant(com.vidya.master.tenant.entity.TenantStatus.PROVISIONING);
+        when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(sampleSchool));
+        when(schoolRepository.save(any(School.class))).thenReturn(sampleSchool);
+        when(tenantRepository.findBySchoolId(schoolId)).thenReturn(Optional.of(t));
+
+        schoolService.changeSchoolStatus(schoolId, SchoolStatus.ACTIVE, null);
+
+        assertThat(t.getStatus()).isEqualTo(com.vidya.master.tenant.entity.TenantStatus.PROVISIONING);
+        org.mockito.Mockito.verify(tenantRepository, org.mockito.Mockito.never()).save(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.CsvSource({"DRAFT,ACTIVE", "ACTIVE,ARCHIVED", "ACTIVE,ACTIVE", "DEACTIVATED,ACTIVE",
+            "ARCHIVED,ACTIVE", "ACTIVE,DRAFT", "PENDING,VERIFIED"})
+    @DisplayName("Changes outside the policy are refused and change nothing")
+    void refusedTransitions(SchoolStatus from, SchoolStatus to) {
+        sampleSchool.setStatus(from);
+        when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(sampleSchool));
+
+        assertThatThrownBy(() -> schoolService.changeSchoolStatus(schoolId, to, null))
+                .isInstanceOf(com.vidya.common.exception.InvalidStateTransitionException.class);
+        assertThat(sampleSchool.getStatus()).isEqualTo(from);
+        org.mockito.Mockito.verify(schoolRepository, org.mockito.Mockito.never()).save(any());
+        org.mockito.Mockito.verifyNoInteractions(tenantRepository, auditService);
     }
 
     @Test

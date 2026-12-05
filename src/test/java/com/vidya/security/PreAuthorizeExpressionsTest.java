@@ -25,7 +25,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /**
  * Catches broken {@code @PreAuthorize} expressions at build time instead of as a 500 at runtime:
  * every expression must parse, every {@code #param} must be a parameter of the method, and every
- * {@code @dataAccess.x(...)} / {@code @tenantAuthorizationService.x(...)} must exist.
+ * {@code @dataAccess.x(...)} / {@code @tenantAuthorizationService.x(...)} / {@code @paymentAccess.x(...)} must exist.
  */
 @DisplayName("@PreAuthorize expressions are valid")
 class PreAuthorizeExpressionsTest {
@@ -40,6 +40,8 @@ class PreAuthorizeExpressionsTest {
         SpelExpressionParser parser = new SpelExpressionParser();
         Set<String> dataAccessMethods = Arrays.stream(DataAccessService.class.getMethods()).map(Method::getName).collect(Collectors.toSet());
         Set<String> tenantAuthMethods = Arrays.stream(TenantAuthorizationService.class.getMethods()).map(Method::getName).collect(Collectors.toSet());
+        Set<String> paymentAccessMethods = Arrays.stream(com.vidya.master.payment.security.PaymentAccess.class.getMethods())
+                .map(Method::getName).collect(Collectors.toSet());
 
         List<String> problems = new ArrayList<>();
         int checked = 0;
@@ -71,6 +73,7 @@ class PreAuthorizeExpressionsTest {
                     Set<String> known = switch (bm.group(1)) {
                         case "dataAccess" -> dataAccessMethods;
                         case "tenantAuthorizationService" -> tenantAuthMethods;
+                        case "paymentAccess" -> paymentAccessMethods;
                         default -> null;
                     };
                     if (known == null) {

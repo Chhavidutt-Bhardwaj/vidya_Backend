@@ -17,4 +17,6 @@ public interface SchoolContactDetailRepository extends JpaRepository<SchoolConta
     List<SchoolContactDetail> findBySchoolIdAndContactType(UUID schoolId, SchoolContactType contactType);
 
     Optional<SchoolContactDetail> findBySchoolIdAndPrimaryContactTrue(UUID schoolId);
+
+    List<SchoolContactDetail> findBySchoolIdInAndPrimaryContactTrue(java.util.Collection<UUID> schoolIds);
 }

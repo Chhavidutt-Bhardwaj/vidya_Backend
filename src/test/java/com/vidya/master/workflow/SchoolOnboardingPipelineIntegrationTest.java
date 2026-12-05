@@ -105,6 +105,7 @@ class SchoolOnboardingPipelineIntegrationTest {
     @Mock private TenantProvisioningService tenantProvisioningService;
     @Mock private PasswordEncoder passwordEncoder;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private com.vidya.master.audit.service.AdminAuditService auditService;
 
     private OnboardingServiceImpl onboardingService;
     private SchoolSubscriptionServiceImpl subscriptionService;
@@ -145,7 +146,9 @@ class SchoolOnboardingPipelineIntegrationTest {
         PaymentGatewayRegistry gatewayRegistry = new PaymentGatewayRegistry(List.of(new ManualPaymentGateway()));
         PaymentMapper paymentMapper = new PaymentMapper();
         paymentService = new PaymentServiceImpl(
-                paymentTransactionRepository, schoolRepository, gatewayRegistry, paymentMapper, eventPublisher);
+                paymentTransactionRepository, schoolRepository, subscriptionRepository, onboardingRepository,
+                gatewayRegistry, paymentMapper, eventPublisher, auditService,
+                org.mockito.Mockito.mock(com.vidya.master.payment.repository.PaymentLocks.class));
 
         adminProvisioningService = new SchoolAdminProvisioningServiceImpl(
                 schoolRepository, onboardingRepository, stepDataRepository, platformUserRepository, passwordEncoder);
@@ -312,6 +315,9 @@ class SchoolOnboardingPipelineIntegrationTest {
         // =====================================================================
         when(schoolRepository.existsById(schoolId)).thenReturn(true);
         when(subscriptionRepository.findBySchoolId(schoolId)).thenReturn(List.of(subscription));
+        // The payment service derives the amount from the school's current subscription
+        when(subscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(subscription));
+        when(subscriptionRepository.findBySchoolIdOrderByCreatedAtDesc(schoolId)).thenReturn(List.of(subscription));
 
         PaymentTransaction tx = new PaymentTransaction(
                 "TXN-IND001", schoolId, subscriptionId, onboardingId,

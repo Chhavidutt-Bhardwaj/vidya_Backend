@@ -1,0 +1,12 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Messages after a POST-redirect-GET (flash attributes flashSuccess / flashError). Text only, escaped. -->
+<div th:fragment="flash" class="vd-flash">
+    <div class="vd-alert vd-alert-success" role="status" th:if="${flashSuccess != null}"
+         th:text="${flashSuccess}" data-flash="success">Saved.</div>
+    <div class="vd-alert vd-alert-error" role="alert" th:if="${flashError != null}"
+         th:text="${flashError}" data-flash="error">Could not save.</div>
+</div>
+</body>
+</html>

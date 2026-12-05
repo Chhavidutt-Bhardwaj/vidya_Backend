@@ -3,6 +3,7 @@ package com.vidya.master.school.dto;
 import com.vidya.master.school.entity.SchoolDocumentType;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.time.LocalDate;
@@ -20,6 +21,7 @@ public record SchoolDocumentRequest(
 
         @NotBlank(message = "File URL is required")
         @Size(max = 500, message = "File URL must not exceed 500 characters")
+        @Pattern(regexp = "^(?i)https?://[^\\s<>\"]+$", message = "File URL must be an http:// or https:// link")
         String fileUrl,
 
         Long fileSizeBytes,

@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Plan version page (/app/plans/{id}). ${p}: PlanManagementViews.PlanDetail. Only an unused draft is edited in
+  place; any other version is changed through a new draft version, so subscribed schools keep their terms. Every
+  status change is confirmed in a dialog and checked again on the server (status and optimistic lock).
+-->
+<main class="vd-content vd-access vd-plans">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad vd-school-head" aria-label="Plan version summary">
+        <div class="vd-school-head-main">
+            <code class="vd-code" th:text="${p.code} + ' v' + ${p.version}">CODE v1</code>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${pv.statusTone(p.status)}" th:text="${pv.status(p.status)}" data-field="status">Active</span>
+            <span class="vd-pill vd-tone-neutral" th:text="${vh.label(p.tier)}" data-field="tier">Tier</span>
+            <span class="vd-pill vd-tone-primary" th:if="${p.custom}" data-field="custom">Custom plan</span>
+        </div>
+        <div class="vd-school-actions">
+            <a class="btn btn-sm btn-outline-secondary" th:if="${p.editable()}" th:href="@{/app/plans/{id}/edit(id=${p.id})}" data-action="EDIT_DRAFT">Edit draft</a>
+            <button type="button" class="btn btn-sm btn-outline-secondary" th:if="${p.canCreateVersion()}" data-bs-toggle="modal" data-bs-target="#vd-plan-version" data-action="NEW_VERSION">Create new version</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" th:if="${p.canDeprecate()}" data-bs-toggle="modal" data-bs-target="#vd-plan-deprecate" data-action="DEPRECATE">Deprecate</button>
+            <button type="button" class="btn btn-sm btn-primary" th:if="${p.canPublish()}" data-bs-toggle="modal" data-bs-target="#vd-plan-publish" data-action="PUBLISH">Publish</button>
+        </div>
+        <p class="vd-cell-sub mb-0 w-100" th:if="${p.description != null}" th:text="${p.description}">Description</p>
+    </section>
+
+    <div class="vd-notice" th:if="${p.editRestriction != null}" data-field="edit-restriction" th:text="${p.editRestriction}">Restriction</div>
+    <div class="vd-notice vd-notice-warning" th:if="${p.openDraft != null}" data-field="open-draft">
+        <span th:text="'Version ' + ${p.openDraft.version} + ' of ' + ${p.code} + ' is a draft.'">Version 2 is a draft.</span>
+        <a th:href="@{/app/plans/{id}(id=${p.openDraft.id})}">Open the draft</a>
+    </div>
+
+    <div class="row g-3">
+        <section class="col-12 col-xl-4" aria-labelledby="vd-plan-terms">
+            <div class="vd-card vd-card-pad h-100">
+                <h2 class="vd-card-title mb-3" id="vd-plan-terms">Commercial terms</h2>
+                <div class="vd-plan-price mb-3" data-field="price"><span th:text="${vh.money(p.price, p.currency)}">INR 0.00</span>
+                    <small th:text="${pv.per(p.cycle)}">per month</small></div>
+                <dl class="vd-dl">
+                    <div><dt>Billing period</dt><dd th:text="${pv.cycle(p.cycle)}" data-field="cycle">Monthly</dd></div>
+                    <div><dt>Currency</dt><dd th:text="${p.currency}">INR</dd></div>
+                    <div><dt>Trial</dt><dd th:text="${p.trialDays > 0} ? ${p.trialDays} + ' days' : 'None'" data-field="trial">None</dd></div>
+                    <div><dt>Effective from</dt><dd th:text="${vh.date(p.effectiveFrom)}">date</dd></div>
+                    <div th:if="${p.effectiveTo != null}"><dt>Effective to</dt><dd th:text="${vh.date(p.effectiveTo)}">date</dd></div>
+                    <div th:if="${p.targetSchool != null}"><dt>School</dt>
+                        <dd><a th:if="${p.targetSchool.code != null}" th:href="@{/app/schools/{c}(c=${p.targetSchool.code})}" th:text="${p.targetSchool.name}">School</a>
+                            <span th:if="${p.targetSchool.code == null}" th:text="${p.targetSchool.name}">School</span></dd></div>
+                    <div><dt>Created</dt><dd th:text="${vh.dateTime(p.createdAt)} + (${p.createdByName != null} ? ' by ' + ${p.createdByName} : '')">—</dd></div>
+                    <div><dt>Last changed</dt><dd th:text="${vh.dateTime(p.updatedAt)} + (${p.updatedByName != null} ? ' by ' + ${p.updatedByName} : '')">—</dd></div>
+                </dl>
+            </div>
+        </section>
+
+        <section class="col-12 col-xl-8" aria-labelledby="vd-plan-ent">
+            <div class="vd-card vd-card-pad h-100">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-plan-ent" th:text="'Entitlements (' + ${p.includedCount} + ' included)'">Entitlements</h2>
+                </div>
+                <th:block th:if="${p.modules.isEmpty()}"><div th:replace="~{fragments/states :: empty('This version includes no features.')}"></div></th:block>
+                <div th:each="g : ${p.modules}" class="vd-perm-group" th:data-module="${g.module}">
+                    <h3 class="vd-perm-group-title" th:text="${pv.module(g.module)}">Module</h3>
+                    <ul class="vd-perm-rows">
+                        <li th:each="e : ${g.items}" th:data-feature="${e.code}">
+                            <div class="vd-perm-main">
+                                <span class="vd-cell-title" th:text="${e.name}">Feature</span>
+                                <span class="vd-pill vd-tone-neutral ms-1" th:if="${!e.featureActive}">Inactive in catalogue</span>
+                                <div class="vd-cell-sub"><code th:text="${e.code}">CODE</code></div>
+                            </div>
+                            <div class="text-end">
+                                <span class="vd-pill" th:classappend="${e.included} ? 'vd-tone-success' : 'vd-tone-neutral'" th:text="${e.included} ? 'Included' : 'Excluded'">Included</span>
+                                <div class="vd-cell-sub" th:if="${e.included}" th:text="'Limit: ' + ${pv.limit(e.usageLimit)}" data-field="limit">Limit</div>
+                            </div>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-plan-subs">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-plan-subs">School subscriptions on this version</h2>
+            <span class="vd-card-meta" th:text="${p.subscriptionCount} + ' total · ' + ${p.inUse()} + ' in use'" data-field="subscription-count">0</span>
+        </div>
+        <p class="vd-cell-sub">Each subscription keeps this version, the price it was charged and these entitlements, whatever happens to newer versions.</p>
+        <div class="d-flex flex-wrap gap-2 mb-2" th:if="${!p.usage.isEmpty()}">
+            <span th:each="u : ${p.usage}" class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(u.key)}" th:text="${vh.label(u.key)} + ': ' + ${u.value}">Active: 1</span>
+        </div>
+        <th:block th:if="${p.subscriptions.isEmpty()}"><div th:replace="~{fragments/states :: empty('No school subscribes to this version.')}"></div></th:block>
+        <div class="table-responsive" th:if="${!p.subscriptions.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-plan-subs">
+                <thead><tr><th scope="col">School</th><th scope="col">Subscription</th><th scope="col">Status</th><th scope="col">Period</th><th scope="col" class="text-end">Charged</th></tr></thead>
+                <tbody>
+                <tr th:each="s : ${p.subscriptions}" th:data-subscription="${s.code}">
+                    <td><a th:if="${s.schoolCode != null}" class="vd-cell-title" th:href="@{/app/schools/{c}(c=${s.schoolCode})}" th:text="${s.schoolName}">School</a>
+                        <span th:if="${s.schoolCode == null}" th:text="${s.schoolName}">School</span></td>
+                    <td><code th:text="${s.code}">SUB</code></td>
+                    <td><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(s.status)}" th:text="${vh.label(s.status)}">Active</span></td>
+                    <td class="vd-cell-sub" th:text="${vh.date(s.startDate)} + ' – ' + ${vh.date(s.endDate)}">dates</td>
+                    <td class="text-end" th:text="${vh.money(s.finalAmount, s.currency)}">INR 0.00</td>
+                </tr>
+                </tbody>
+            </table>
+            <p class="vd-cell-sub mt-2 mb-0" th:if="${p.subscriptionCount > p.subscriptions.size()}" th:text="'Showing the ' + ${p.subscriptions.size()} + ' most recent of ' + ${p.subscriptionCount} + '.'">Showing</p>
+        </div>
+    </section>
+
+    <div class="row g-3">
+        <section class="col-12 col-xl-7" aria-labelledby="vd-plan-versions">
+            <div class="vd-card vd-card-pad h-100">
+                <h2 class="vd-card-title mb-2" id="vd-plan-versions" th:text="'Versions of ' + ${p.code}">Versions</h2>
+                <div class="table-responsive">
+                    <table class="table vd-table align-middle mb-0" aria-labelledby="vd-plan-versions" data-section="versions">
+                        <thead><tr><th scope="col">Version</th><th scope="col">Price</th><th scope="col">Status</th><th scope="col">Effective</th><th scope="col" class="text-end">Subscriptions</th></tr></thead>
+                        <tbody>
+                        <tr th:each="v : ${p.versions}" th:classappend="${v.id == p.id} ? 'table-active'" th:data-version="${v.version}">
+                            <td><a th:if="${v.id != p.id}" th:href="@{/app/plans/{id}(id=${v.id})}" th:text="'v' + ${v.version}">v1</a>
+                                <span th:if="${v.id == p.id}" th:text="'v' + ${v.version} + ' (this version)'">v1</span></td>
+                            <td><span th:text="${vh.money(v.price, v.currency)}">INR</span> <span class="vd-cell-sub" th:text="${pv.per(v.cycle)}">per month</span></td>
+                            <td><span class="vd-pill" th:classappend="'vd-tone-' + ${pv.statusTone(v.status)}" th:text="${pv.status(v.status)}">Active</span></td>
+                            <td class="vd-cell-sub" th:text="${vh.date(v.effectiveFrom)} + (${v.effectiveTo != null} ? ' – ' + ${vh.date(v.effectiveTo)} : '')">date</td>
+                            <td class="text-end" th:text="${v.subscriptions}">0</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+        <section class="col-12 col-xl-5" aria-labelledby="vd-plan-history">
+            <div class="vd-card vd-card-pad h-100">
+                <h2 class="vd-card-title mb-2" id="vd-plan-history">History</h2>
+                <th:block th:if="${p.history.isEmpty()}"><div th:replace="~{fragments/states :: empty('No changes recorded through Plan Management yet.')}"></div></th:block>
+                <ul class="vd-activity" th:unless="${p.history.isEmpty()}" data-section="plan-history">
+                    <li th:each="e : ${p.history}">
+                        <span class="vd-activity-dot" aria-hidden="true"></span>
+                        <div class="vd-activity-body">
+                            <div><span class="vd-cell-title" th:text="${pv.auditAction(e.action)}">Changed</span>
+                                <span class="vd-cell-sub" th:text="'· ' + ${e.actorName}">· Actor</span></div>
+                            <div class="vd-cell-sub" th:each="d : ${e.details}" th:text="${pv.auditKey(d.key)} + ': ' + ${d.value}">k: v</div>
+                        </div>
+                        <time class="vd-activity-time" th:datetime="${e.at}" th:text="${vh.dateTime(e.at)}">When</time>
+                    </li>
+                </ul>
+            </div>
+        </section>
+    </div>
+
+    <!-- Publish (DRAFT → ACTIVE) -->
+    <div class="modal fade" id="vd-plan-publish" tabindex="-1" aria-labelledby="vd-plan-publish-t" aria-hidden="true" th:if="${p.canPublish()}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/plans/{id}/publish(id=${p.id})}">
+                <input type="hidden" name="version" th:value="${p.versionLock}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-plan-publish-t" th:text="'Publish ' + ${p.code} + ' v' + ${p.version} + '?'">Publish?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p th:text="'Schools can then subscribe at ' + ${vh.money(p.price, p.currency)} + ' ' + ${pv.per(p.cycle)} + ' with ' + ${p.includedCount} + ' included feature(s). After publishing, these terms can no longer be edited; later changes need a new version.'">Text</p>
+                    <p class="vd-notice vd-notice-warning" th:if="${p.effectiveFrom != null and p.effectiveFrom.isAfter(today)}"
+                       th:text="'This version takes effect on ' + ${vh.date(p.effectiveFrom)} + '. Until then it is not offered to schools.'" data-field="future-effective">Future</p>
+                    <th:block th:if="${!p.olderActive.isEmpty()}">
+                        <p class="mb-1">These older versions are active now:</p>
+                        <ul class="mb-2" data-field="older-active">
+                            <li th:each="o : ${p.olderActive}" th:text="'v' + ${o.version} + ' · ' + ${vh.money(o.price, o.currency)} + ' ' + ${pv.per(o.cycle)} + ' · ' + ${o.subscriptions} + ' subscription(s)'">v1</li>
+                        </ul>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="deprecateOlder" value="true" id="vd-dep-older" checked>
+                            <label class="form-check-label" for="vd-dep-older">Also deprecate the older active versions</label>
+                        </div>
+                        <p class="vd-cell-sub mb-0 mt-1">Deprecated versions are no longer offered. Schools already on them keep their version, price and entitlements.</p>
+                    </th:block>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Publishing">Publish version</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Deprecate (ACTIVE → DEPRECATED) -->
+    <div class="modal fade" id="vd-plan-deprecate" tabindex="-1" aria-labelledby="vd-plan-deprecate-t" aria-hidden="true" th:if="${p.canDeprecate()}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/plans/{id}/deprecate(id=${p.id})}">
+                <input type="hidden" name="version" th:value="${p.versionLock}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-plan-deprecate-t" th:text="'Deprecate ' + ${p.code} + ' v' + ${p.version} + '?'">Deprecate?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>This version will no longer be offered to schools, and its effective end date is set to today. It cannot be published again.</p>
+                    <p class="mb-0" th:text="${p.subscriptionCount} + ' subscription(s) use this version. They keep it, with the price they were charged and these entitlements.'">Text</p>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" data-loading-text="Deprecating">Deprecate version</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- New version (copy into the next DRAFT) -->
+    <div class="modal fade" id="vd-plan-version" tabindex="-1" aria-labelledby="vd-plan-version-t" aria-hidden="true" th:if="${p.canCreateVersion()}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/plans/{id}/new-version(id=${p.id})}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-plan-version-t">Create a new version?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p th:text="'The next version of ' + ${p.code} + ' is created as a draft with the same terms and entitlements as v' + ${p.version} + '. You can then change it and publish it.'">Text</p>
+                    <p class="mb-0" th:text="'v' + ${p.version} + ' stays exactly as it is, for the ' + ${p.subscriptionCount} + ' subscription(s) that use it.'">Text</p>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Creating">Create draft version</button></div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

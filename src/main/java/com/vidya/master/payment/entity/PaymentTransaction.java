@@ -20,10 +20,17 @@ import org.springframework.data.annotation.CreatedDate;
 import org.springframework.data.annotation.LastModifiedDate;
 import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 
+import com.vidya.common.exception.InvalidStateTransitionException;
+
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 /**
@@ -130,7 +137,37 @@ public class PaymentTransaction {
         this.initiatedAt = Instant.now();
     }
 
+    /** Statuses a payment may move to from each status. REFUNDED, CANCELLED and FAILED are closed. */
+    private static final Map<PaymentStatus, Set<PaymentStatus>> ALLOWED = Map.of(
+            PaymentStatus.INITIATED, EnumSet.of(PaymentStatus.PENDING, PaymentStatus.SUCCESS, PaymentStatus.FAILED,
+                    PaymentStatus.CANCELLED),
+            PaymentStatus.PENDING, EnumSet.of(PaymentStatus.SUCCESS, PaymentStatus.FAILED, PaymentStatus.CANCELLED),
+            PaymentStatus.SUCCESS, EnumSet.of(PaymentStatus.REFUNDED),
+            PaymentStatus.FAILED, EnumSet.noneOf(PaymentStatus.class),
+            PaymentStatus.REFUNDED, EnumSet.noneOf(PaymentStatus.class),
+            PaymentStatus.CANCELLED, EnumSet.noneOf(PaymentStatus.class));
+
+    /** Key under {@link #rawCallback} holding every callback recorded after the first one. */
+    public static final String CALLBACK_EVENTS = "_events";
+
+    /** Whether the payment may move from its current status to {@code target}. */
+    public boolean canTransitionTo(PaymentStatus target) {
+        return target != null && ALLOWED.getOrDefault(status, Set.of()).contains(target);
+    }
+
+    /** INITIATED or PENDING: money has neither been received nor written off. */
+    public boolean isOpen() {
+        return status == PaymentStatus.INITIATED || status == PaymentStatus.PENDING;
+    }
+
+    private void requireTransition(PaymentStatus target) {
+        if (!canTransitionTo(target)) {
+            throw new InvalidStateTransitionException("PaymentTransaction", status.name(), target.name());
+        }
+    }
+
     public void markSuccess(String providerTransactionId, PaymentMethod method, Map<String, Object> rawCallback) {
+        requireTransition(PaymentStatus.SUCCESS);
         this.status = PaymentStatus.SUCCESS;
         if (providerTransactionId != null) {
             this.providerTransactionId = providerTransactionId;
@@ -138,32 +175,65 @@ public class PaymentTransaction {
         if (method != null) {
             this.paymentMethod = method;
         }
-        if (rawCallback != null) {
-            this.rawCallback = rawCallback;
-        }
+        recordCallback(PaymentStatus.SUCCESS, rawCallback);
         this.completedAt = Instant.now();
         this.failureReason = null;
     }
 
     public void markFailed(String reason, Map<String, Object> rawCallback) {
+        requireTransition(PaymentStatus.FAILED);
         this.status = PaymentStatus.FAILED;
         this.failureReason = reason;
-        if (rawCallback != null) {
-            this.rawCallback = rawCallback;
-        }
+        recordCallback(PaymentStatus.FAILED, rawCallback);
         this.completedAt = Instant.now();
     }
 
+    /** An authenticated provider event saying the payment is in progress. */
+    public void markPending(Map<String, Object> rawCallback) {
+        requireTransition(PaymentStatus.PENDING);
+        this.status = PaymentStatus.PENDING;
+        recordCallback(PaymentStatus.PENDING, rawCallback);
+    }
+
+    /** Full refund of a successful payment. The original callback is kept; the refund is appended. */
     public void markRefunded(Map<String, Object> rawCallback) {
+        requireTransition(PaymentStatus.REFUNDED);
         this.status = PaymentStatus.REFUNDED;
-        if (rawCallback != null) {
-            this.rawCallback = rawCallback;
-        }
+        recordCallback(PaymentStatus.REFUNDED, rawCallback);
     }
 
     public void markCancelled(String reason) {
+        requireTransition(PaymentStatus.CANCELLED);
         this.status = PaymentStatus.CANCELLED;
         this.failureReason = reason;
         this.completedAt = Instant.now();
+        recordCallback(PaymentStatus.CANCELLED, reason == null ? null : Map.of("reason", reason));
+    }
+
+    /**
+     * Keeps every callback: the first one is stored as-is (readers such as the manual-payment confirmer look at
+     * its top-level keys); each later one is appended to {@value #CALLBACK_EVENTS} with the status it produced,
+     * so a refund or a later provider event never overwrites the original successful callback.
+     */
+    private void recordCallback(PaymentStatus resulting, Map<String, Object> callback) {
+        if (callback == null || callback.isEmpty()) {
+            return;
+        }
+        if (this.rawCallback == null || this.rawCallback.isEmpty()) {
+            this.rawCallback = new LinkedHashMap<>(callback);
+            return;
+        }
+        Map<String, Object> merged = new LinkedHashMap<>(this.rawCallback);
+        List<Object> events = new ArrayList<>();
+        if (merged.get(CALLBACK_EVENTS) instanceof List<?> existing) {
+            events.addAll(existing);
+        }
+        Map<String, Object> event = new LinkedHashMap<>();
+        event.put("status", resulting.name());
+        event.put("recordedAt", Instant.now().toString());
+        event.put("payload", new LinkedHashMap<>(callback));
+        events.add(event);
+        merged.put(CALLBACK_EVENTS, events);
+        this.rawCallback = merged;
     }
 }

@@ -11,7 +11,8 @@ import java.util.Optional;
 import java.util.UUID;
 
 @Repository
-public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID> {
+public interface PaymentTransactionRepository extends JpaRepository<PaymentTransaction, UUID>,
+        org.springframework.data.jpa.repository.JpaSpecificationExecutor<PaymentTransaction> {
 
     Optional<PaymentTransaction> findByTransactionCode(String transactionCode);
 
@@ -33,4 +34,20 @@ public interface PaymentTransactionRepository extends JpaRepository<PaymentTrans
 
     @org.springframework.data.jpa.repository.Query("SELECT COALESCE(SUM(p.amount), 0) FROM PaymentTransaction p WHERE p.status = :status")
     java.math.BigDecimal sumAmountByStatus(@org.springframework.data.repository.query.Param("status") com.vidya.master.payment.entity.PaymentStatus status);
+
+    List<PaymentTransaction> findByOnboardingIdIn(java.util.Collection<UUID> onboardingIds);
+
+    /** Whether a payment in the given status is linked to the subscription (e.g. it has been paid). */
+    boolean existsBySubscriptionIdAndStatus(UUID subscriptionId, com.vidya.master.payment.entity.PaymentStatus status);
+
+    /** Whether a payment other than {@code excludedId} in the given status is linked to the subscription. */
+    boolean existsBySubscriptionIdAndStatusAndIdNot(UUID subscriptionId, com.vidya.master.payment.entity.PaymentStatus status,
+                                                    UUID excludedId);
+
+    /** School of a payment, for access checks made before the payment is loaded for a change. */
+    @org.springframework.data.jpa.repository.Query("SELECT p.schoolId FROM PaymentTransaction p WHERE p.transactionCode = :code")
+    Optional<UUID> findSchoolIdByTransactionCode(@org.springframework.data.repository.query.Param("code") String transactionCode);
+
+    /** Payments linked to one subscription, newest first. */
+    List<PaymentTransaction> findBySubscriptionIdOrderByCreatedAtDesc(UUID subscriptionId);
 }

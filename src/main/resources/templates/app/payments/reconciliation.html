@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Payment reconciliation (/app/payments/reconciliation). Read only and on demand: nothing is scheduled, cancelled or
+  changed, and no gateway is called. Rows are ExceptionRow views: no provider reference, callback or audit value is part of
+  them. Model: rows (Page<ExceptionRow>, null when the report could not be loaded), counts, filters, type, types,
+  severities, thresholds, stuckHours, stuckChoices, sortUrls, query, gatewaysLive, providers, pageSizes.
+-->
+<main class="vd-content vd-access vd-plans vd-subs vd-payments">
+    <div class="vd-alert vd-alert-warning" role="note" data-field="simulated-note" th:unless="${gatewaysLive}">
+        Gateway payments and refunds come from <strong>simulated</strong> gateways: a simulated refund returned no money.
+    </div>
+
+    <section class="vd-kpi-grid vd-kpi-grid-5" aria-label="Exceptions by severity" th:if="${counts != null}">
+        <div class="vd-card vd-kpi vd-tone-primary" data-kpi="total">
+            <div class="vd-kpi-body"><div class="vd-kpi-label">All exceptions</div>
+                <div class="vd-kpi-value" th:text="${counts.total()}">0</div>
+                <div class="vd-kpi-hint">Every category, current filters</div></div>
+        </div>
+        <div class="vd-card vd-kpi vd-tone-danger" data-kpi="critical">
+            <div class="vd-kpi-body"><div class="vd-kpi-label">Critical</div>
+                <div class="vd-kpi-value" th:text="${counts.bySeverity(severities[0])}">0</div>
+                <div class="vd-kpi-hint">Duplicate success, school mismatch</div></div>
+        </div>
+        <div class="vd-card vd-kpi vd-tone-warning" data-kpi="warning">
+            <div class="vd-kpi-body"><div class="vd-kpi-label">Warning</div>
+                <div class="vd-kpi-value" th:text="${counts.bySeverity(severities[1])}">0</div>
+                <div class="vd-kpi-hint">Late or refused success, mismatches</div></div>
+        </div>
+        <div class="vd-card vd-kpi vd-tone-neutral" data-kpi="review">
+            <div class="vd-kpi-body"><div class="vd-kpi-label">Review</div>
+                <div class="vd-kpi-value" th:text="${counts.bySeverity(severities[2])}">0</div>
+                <div class="vd-kpi-hint">Not confirmed errors</div></div>
+        </div>
+    </section>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-rec-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-rec-title">Reconciliation exceptions</h2>
+            <div class="d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-secondary btn-sm" th:href="@{/app/payments}" data-action="payments">All payments</a>
+                <a class="btn btn-outline-secondary btn-sm" th:href="@{/app/payments/reports}" data-action="reports">Reports</a>
+            </div>
+        </div>
+
+        <div class="vd-notice vd-notice-info mb-3" data-field="thresholds">
+            <strong>Old open payments</strong> are reported when a gateway payment is still initiated or pending after
+            <span th:text="${thresholds.gatewayHours()}">24</span> hours (a pending one is labelled “Needs gateway check”), or a
+            manual payment after <span th:text="${thresholds.manualHours()}">24</span> hours, counted from initiation.
+            This report is computed when the page is opened; nothing is cancelled or changed automatically.
+        </div>
+
+        <form class="vd-filters" method="get" th:action="@{/app/payments/reconciliation}" role="search" aria-label="Exception filters">
+            <div>
+                <label class="visually-hidden" for="vd-type">Exception type</label>
+                <select id="vd-type" name="type" class="form-select">
+                    <option value="">All exception types</option>
+                    <option th:each="t : ${types}" th:value="${t.name()}" th:selected="${type == t}"
+                            th:text="${t.code()} + ' · ' + ${t.title()} + (${counts != null} ? ' (' + ${counts.of(t)} + ')' : '')">Type</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-school">School code</label>
+                <input type="text" id="vd-school" name="school" class="form-control" maxlength="50" placeholder="School code"
+                       th:value="${filters.params['school']}" autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-provider">Provider</label>
+                <select id="vd-provider" name="provider" class="form-select">
+                    <option value="">All providers</option>
+                    <option th:each="p : ${providers}" th:value="${p.name()}" th:text="${vh.label(p)}"
+                            th:selected="${filters.params['provider'] == p.name()}">Provider</option>
+                </select>
+            </div>
+            <div class="vd-onb-date">
+                <label class="form-label vd-filter-label" for="vd-from">From</label>
+                <input type="date" id="vd-from" name="from" class="form-control" min="2000-01-01" max="2100-12-31" th:value="${filters.params['from']}">
+            </div>
+            <div class="vd-onb-date">
+                <label class="form-label vd-filter-label" for="vd-to">to</label>
+                <input type="date" id="vd-to" name="to" class="form-control" min="2000-01-01" max="2100-12-31" th:value="${filters.params['to']}">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-stuck">Open payment age</label>
+                <select id="vd-stuck" name="stuck" class="form-select">
+                    <option th:each="h : ${stuckChoices}" th:value="${h}" th:selected="${stuckHours == h}"
+                            th:text="'Open longer than ' + ${h} + ' h'">24</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'" th:selected="${query.size() == n}">20</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort()}" th:unless="${query.sortDefault()}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/payments/reconciliation}" th:if="${query.filtered()}" data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+        <p class="vd-cell-sub mb-2">Dates filter the time each exception is dated by (India time, IST).</p>
+        <div class="vd-notice vd-notice-warning" th:if="${filters.dateError != null}" th:text="${filters.dateError}" data-field="date-error" role="alert">Date error</div>
+        <div class="vd-notice vd-notice-warning" th:if="${filters.schoolError != null}" th:text="${filters.schoolError}" data-field="school-error" role="alert">School error</div>
+
+        <nav class="vd-tabs" aria-label="Sort exceptions">
+            <a class="vd-tab" th:each="s : ${sortUrls}" th:href="${s.value}" th:classappend="${query.sort() == s.key} ? 'active'"
+               th:aria-current="${query.sort() == s.key} ? 'page' : null" th:data-sort="${s.key}"
+               th:text="${s.key == 'severity' ? 'Most severe first' : s.key == 'oldest' ? 'Oldest first' : 'Newest first'}">Sort</a>
+        </nav>
+
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty(${query.filtered()} ? 'No exception matches these filters.' : 'No reconciliation exception was found.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table vd-table-wide align-middle mb-0" data-section="exceptions">
+                    <caption class="visually-hidden">Reconciliation exceptions</caption>
+                    <thead><tr>
+                        <th scope="col">Severity</th><th scope="col">Exception</th><th scope="col">Payment</th>
+                        <th scope="col">School</th><th scope="col" class="text-end">Amount</th><th scope="col">Dated</th>
+                        <th scope="col">Linked to</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${rows.content}" th:data-exception="${r.type.name()}" th:data-payment="${r.transactionCode}">
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${severityTones[r.severity()]}"
+                                  th:text="${r.severity().label()}" data-field="severity">Severity</span></td>
+                        <td><div class="vd-cell-title"><span th:text="${r.type.code()}">A1</span> · <span th:text="${r.type.title()}">Title</span></div>
+                            <div class="vd-cell-sub" th:text="${r.description}" data-field="description">Description</div></td>
+                        <td><a class="vd-cell-title" th:if="${r.paymentId != null}" th:href="@{/app/payments/{id}(id=${r.paymentId})}"
+                               th:text="${r.transactionCode}" data-field="detail-link">TXN</a>
+                            <span class="vd-cell-sub" th:if="${r.paymentId == null}">No payment</span>
+                            <div class="vd-cell-sub" th:if="${r.provider != null}"><span th:text="${vh.label(r.provider)}">Manual</span>
+                                <span class="vd-pill vd-tone-warning ms-1" th:if="${r.simulated}">Simulated</span></div></td>
+                        <td><a th:if="${r.school.code != null}" th:href="@{/app/schools/{c}(c=${r.school.code})}" th:text="${r.school.name}">School</a>
+                            <span th:unless="${r.school.code != null}" th:text="${r.school.name}">Unknown school</span></td>
+                        <td class="text-end text-nowrap" th:text="${r.amount != null} ? ${vh.money(r.amount, r.currency)} : '—'">0</td>
+                        <td class="vd-cell-sub" th:text="${vh.dateTime(r.eventAt)}">when</td>
+                        <td class="vd-cell-sub">
+                            <div th:if="${r.subscriptionId != null}">Subscription
+                                <a th:if="${r.subscriptionCode != null}" th:href="@{/app/subscriptions/{id}(id=${r.subscriptionId})}" th:text="${r.subscriptionCode}" data-field="subscription-link">SUB</a>
+                                <a th:href="@{/app/payments/reports/subscriptions/{id}(id=${r.subscriptionId})}" data-field="subscription-history">payments</a></div>
+                            <div th:if="${r.onboardingCode != null}">Application
+                                <a th:href="@{/app/onboarding/{c}(c=${r.onboardingCode})}" th:text="${r.onboardingCode}" data-field="onboarding-link">ONB</a>
+                                <a th:href="@{/app/payments/reports/onboarding/{c}(c=${r.onboardingCode})}" data-field="onboarding-history">payments</a></div>
+                            <span th:if="${r.subscriptionId == null and r.onboardingCode == null}">—</span>
+                        </td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+    </section>
+</main>
+</body>
+</html>

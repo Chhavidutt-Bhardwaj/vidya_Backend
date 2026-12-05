@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Line icons for the web UI: ~{fragments/icons :: icon('home')}.
+  Plain SVG with presentation attributes only (no inline style), so it works under the strict CSP.
+-->
+<svg th:fragment="icon(name)" class="vd-icon" viewBox="0 0 24 24" width="20" height="20" fill="none"
+     stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"
+     aria-hidden="true" focusable="false" th:switch="${name}">
+    <th:block th:case="'home'"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/><path d="M10 20v-6h4v6"/></th:block>
+    <th:block th:case="'building'"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1"/><path d="M10 21v-3h4v3"/></th:block>
+    <th:block th:case="'users'"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M16 4.6a3.5 3.5 0 0 1 0 6.8"/><path d="M18 14.8c1.8.7 3 2.5 3.5 5.2"/></th:block>
+    <th:block th:case="'id-card'"><rect x="3" y="5" width="18" height="14" rx="2"/><circle cx="9" cy="11" r="2"/><path d="M6 16c.6-1.4 1.7-2 3-2s2.4.6 3 2"/><path d="M15 10h3M15 14h3"/></th:block>
+    <th:block th:case="'calendar-check'"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/><path d="m9 15 2 2 4-4"/></th:block>
+    <th:block th:case="'clipboard'"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1"/><path d="M9 10h6M9 14h6M9 18h3"/></th:block>
+    <th:block th:case="'wallet'"><rect x="3" y="6" width="18" height="14" rx="2"/><path d="M3 10h18"/><path d="M7 6V4.5A1.5 1.5 0 0 1 8.5 3H17"/><circle cx="16.5" cy="15" r="1"/></th:block>
+    <th:block th:case="'credit-card'"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M7 15h4"/></th:block>
+    <th:block th:case="'shield'"><path d="M12 3 4.5 6v5.5c0 4.5 3.2 8 7.5 9.5 4.3-1.5 7.5-5 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></th:block>
+    <th:block th:case="'network'"><circle cx="12" cy="5" r="2.5"/><circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M12 7.5v4M12 11.5 6.5 16M12 11.5l5.5 4.5"/></th:block>
+    <th:block th:case="'grid'"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></th:block>
+    <th:block th:case="'log-out'"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3"/><path d="m16 16 4-4-4-4M20 12H10"/></th:block>
+    <th:block th:case="'chevron-left'"><path d="m15 18-6-6 6-6"/></th:block>
+    <th:block th:case="'chevron-down'"><path d="m6 9 6 6 6-6"/></th:block>
+    <th:block th:case="'menu'"><path d="M4 6h16M4 12h16M4 18h16"/></th:block>
+    <th:block th:case="'mail'"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m4 7 8 6 8-6"/></th:block>
+    <th:block th:case="'lock'"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></th:block>
+    <th:block th:case="'compass'"><circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5z"/></th:block>
+    <th:block th:case="'alert'"><path d="M12 3.5 2.5 20h19z"/><path d="M12 10v4M12 17h.01"/></th:block>
+    <th:block th:case="'user-plus'"><circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5"/><path d="M19 8v6M16 11h6"/></th:block>
+    <th:block th:case="'package'"><path d="M12 3 3.5 7.5v9L12 21l8.5-4.5v-9z"/><path d="M3.5 7.5 12 12l8.5-4.5M12 12v9"/></th:block>
+    <th:block th:case="'help'"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/></th:block>
+    <th:block th:case="'map-pin'"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></th:block>
+    <th:block th:case="'flow'"><rect x="3" y="4" width="6" height="5" rx="1"/><rect x="15" y="15" width="6" height="5" rx="1"/><path d="M6 9v4a2 2 0 0 0 2 2h7"/></th:block>
+    <th:block th:case="'bar-chart'"><path d="M4 20h16"/><path d="M7 16v-5M12 16V6M17 16v-8"/></th:block>
+    <th:block th:case="'file-text'"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></th:block>
+    <th:block th:case="'settings'"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M4.6 4.6l2.1 2.1M17.3 17.3l2.1 2.1M2.5 12h3M18.5 12h3M4.6 19.4l2.1-2.1M17.3 6.7l2.1-2.1"/></th:block>
+    <th:block th:case="'search'"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></th:block>
+    <th:block th:case="'copy'"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></th:block>
+    <th:block th:case="'check'"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.7 2.7L16.5 9"/></th:block>
+    <th:block th:case="'x'"><circle cx="12" cy="12" r="9"/><path d="m9 9 6 6M15 9l-6 6"/></th:block>
+    <th:block th:case="'minus'"><circle cx="12" cy="12" r="9"/><path d="M8 12h8"/></th:block>
+    <th:block th:case="'server'"><rect x="3.5" y="4" width="17" height="7" rx="1.5"/><rect x="3.5" y="13" width="17" height="7" rx="1.5"/><path d="M7 7.5h.01M7 16.5h.01"/></th:block>
+    <th:block th:case="*"><circle cx="12" cy="12" r="8"/></th:block>
+</svg>
+</body>
+</html>

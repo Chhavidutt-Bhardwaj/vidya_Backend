@@ -14,4 +14,9 @@ import java.util.UUID;
 public interface SubscriptionPlanFeatureRepository extends JpaRepository<SubscriptionPlanFeature, UUID> {
 
     List<SubscriptionPlanFeature> findByPlanId(UUID planId);
+
+    /** Included-feature counts of the given plans: rows of [planId, count]. */
+    @org.springframework.data.jpa.repository.Query("SELECT pf.plan.id, COUNT(pf) FROM SubscriptionPlanFeature pf "
+            + "WHERE pf.plan.id IN :planIds AND pf.included = true GROUP BY pf.plan.id")
+    List<Object[]> countIncludedByPlanIds(@org.springframework.data.repository.query.Param("planIds") java.util.Collection<UUID> planIds);
 }

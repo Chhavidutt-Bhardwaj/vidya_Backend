@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--
+  Form fields bound to the enclosing th:object, with inline validation messages.
+  Usage inside <form th:object="${form}">:
+    <div th:replace="~{fragments/fields :: text('schoolName', 'School name', 'text', true)}"></div>
+    <div th:replace="~{fragments/fields :: select('board', 'Board', ${boards}, false)}"></div>
+    <div th:replace="~{fragments/fields :: check('mainBranch', 'Main branch')}"></div>
+-->
+<div th:fragment="text(name, label, type, required)" class="vd-field">
+    <label class="form-label" th:for="${name}">
+        <span th:text="${label}">Label</span><span class="vd-required" th:if="${required}" aria-hidden="true"> *</span>
+    </label>
+    <input class="form-control" th:type="${type}" th:id="${name}" th:field="*{__${name}__}"
+           th:errorclass="is-invalid" th:required="${required}"
+           th:attr="aria-describedby=${#fields.hasErrors(name)} ? ${name} + '-error' : null">
+    <div class="invalid-feedback" th:if="${#fields.hasErrors(name)}" th:id="${name} + '-error'"
+         th:errors="*{__${name}__}">Error</div>
+</div>
+
+<div th:fragment="select(name, label, options, required)" class="vd-field">
+    <label class="form-label" th:for="${name}">
+        <span th:text="${label}">Label</span><span class="vd-required" th:if="${required}" aria-hidden="true"> *</span>
+    </label>
+    <select class="form-select" th:id="${name}" th:field="*{__${name}__}" th:errorclass="is-invalid" th:required="${required}">
+        <option value="" th:text="${required} ? 'Choose…' : 'Not set'">Choose</option>
+        <option th:each="o : ${options}" th:value="${o.name()}" th:text="${vh.label(o)}">Option</option>
+    </select>
+    <div class="invalid-feedback" th:if="${#fields.hasErrors(name)}" th:errors="*{__${name}__}">Error</div>
+</div>
+
+<div th:fragment="branch(name, branches)" class="vd-field">
+    <label class="form-label" th:for="${name}">Branch</label>
+    <select class="form-select" th:id="${name}" th:field="*{__${name}__}" th:errorclass="is-invalid">
+        <option value="">Whole school</option>
+        <option th:each="b : ${branches}" th:value="${b.branchCode}" th:text="${b.branchName} + ' (' + ${b.branchCode} + ')'">Branch</option>
+    </select>
+    <div class="invalid-feedback" th:if="${#fields.hasErrors(name)}" th:errors="*{__${name}__}">Error</div>
+</div>
+
+<div th:fragment="check(name, label)" class="vd-field vd-field-check">
+    <div class="form-check">
+        <input class="form-check-input" type="checkbox" th:id="${name}" th:field="*{__${name}__}">
+        <label class="form-check-label" th:for="${name}" th:text="${label}">Label</label>
+    </div>
+</div>
+</body>
+</html>

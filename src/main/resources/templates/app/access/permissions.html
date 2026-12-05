@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Permission catalogue (/app/access/permissions): read-only list of the permissions stored in the database,
+  grouped by module. Permissions are defined by the platform; there is no create, rename or deactivate here.
+-->
+<main class="vd-content vd-access">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+    <nav th:replace="~{app/access/nav :: tabs('permissions')}"></nav>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-perm-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-perm-title">Permission catalogue</h2>
+            <span class="vd-card-meta" th:if="${rows != null}" th:text="${rows.totalElements} + ' permission(s)'">0</span>
+        </div>
+        <form class="vd-filters" method="get" th:action="@{/app/access/permissions}" role="search" aria-label="Search and filter permissions" data-vd-autosubmit>
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100"
+                       placeholder="Permission code, name or description" th:value="${query.q}" data-vd-focus autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-module">Module</label>
+                <select id="vd-module" name="module" class="form-select">
+                    <option value="">All modules</option>
+                    <option th:each="m : ${modules}" th:value="${m}" th:text="${av.module(m)}" th:selected="${query.filter('module') == m}">Module</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-scope">Scope</label>
+                <select id="vd-scope" name="scope" class="form-select">
+                    <option value="">All scopes</option>
+                    <option th:each="s : ${scopes}" th:value="${s.name()}" th:text="${av.scope(s)}" th:selected="${query.filter('scope') == s.name()}">Scope</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'" th:selected="${query.size() == n}">20</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort()}" th:unless="${query.sortDefault()}">
+            <input type="hidden" name="dir" th:value="${query.dir()}" th:unless="${query.sortDefault()}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary" data-loading-text="Searching">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/access/permissions}" th:if="${query.filtered()}" data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty('No permissions match these filters.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="visually-hidden">Permissions</caption>
+                    <thead><tr>
+                        <th scope="col" th:aria-sort="${query.ariaSort('code')}"><a class="vd-sort" th:href="@{${query.sortUrl('code')}}" th:classappend="${query.sort() == 'code'} ? 'is-sorted'">Permission</a></th>
+                        <th scope="col">Description</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('scope')}"><a class="vd-sort" th:href="@{${query.sortUrl('scope')}}" th:classappend="${query.sort() == 'scope'} ? 'is-sorted'">Scope</a></th>
+                        <th scope="col">Status</th>
+                        <th scope="col" class="text-end">Roles</th>
+                    </tr></thead>
+                    <th:block th:each="g : ${groups}">
+                        <tbody th:data-module="${g.module}">
+                        <tr class="vd-group-row"><th scope="colgroup" colspan="5" th:text="${av.module(g.module)}">Module</th></tr>
+                        <tr th:each="p : ${g.permissions}" th:data-permission="${p.code}">
+                            <td><code th:text="${p.code}">CODE</code>
+                                <span class="vd-pill vd-tone-warning ms-1" th:if="${p.critical}" title="Protected: cannot be deactivated or re-scoped">Critical</span>
+                                <div class="vd-cell-sub" th:text="${p.name}">Name</div></td>
+                            <td class="vd-cell-sub"><span th:text="${p.description ?: '—'}">Description</span>
+                                <div th:if="${p.featureCode != null}" th:text="'Needs school feature ' + ${p.featureCode}">Feature</div></td>
+                            <td th:text="${av.scope(p.scope)}">Platform</td>
+                            <td><span class="vd-pill" th:classappend="${p.active} ? 'vd-tone-success' : 'vd-tone-neutral'" th:text="${p.active} ? 'Active' : 'Inactive'">Active</span></td>
+                            <td class="text-end" th:text="${p.roleCount}">0</td>
+                        </tr>
+                        </tbody>
+                    </th:block>
+                </table>
+            </div>
+        </div>
+        <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+    </section>
+</main>
+</body>
+</html>

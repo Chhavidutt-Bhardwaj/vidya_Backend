@@ -44,6 +44,10 @@ class SchoolSubscriptionControllerTest {
     @Mock
     private SchoolSubscriptionService schoolSubscriptionService;
 
+    /** Step 3.8: every REST change goes through the platform management service. */
+    @Mock
+    private com.vidya.master.subscription.management.PlatformSubscriptionManagementService subscriptionManagement;
+
     @InjectMocks
     private SchoolSubscriptionController schoolSubscriptionController;
 
@@ -98,7 +102,7 @@ class SchoolSubscriptionControllerTest {
         SubscribeSchoolRequest request = new SubscribeSchoolRequest(
                 schoolId, planId, BillingCycle.MONTHLY, BigDecimal.ZERO, true, false);
 
-        when(schoolSubscriptionService.subscribeSchool(any())).thenReturn(sampleResponse);
+        when(subscriptionManagement.apiSubscribe(eq(schoolId), any())).thenReturn(sampleResponse);
 
         mockMvc.perform(post("/api/v1/schools/{schoolId}/subscriptions", schoolId)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -135,7 +139,7 @@ class SchoolSubscriptionControllerTest {
     @Test
     @DisplayName("POST /api/v1/schools/{schoolId}/subscriptions/{id}/cancel should cancel subscription")
     void cancelSubscription_Success() throws Exception {
-        when(schoolSubscriptionService.cancelSubscription(subscriptionId)).thenReturn(sampleResponse);
+        when(subscriptionManagement.apiCancel(schoolId, subscriptionId)).thenReturn(sampleResponse);
 
         mockMvc.perform(post("/api/v1/schools/{schoolId}/subscriptions/{id}/cancel", schoolId, subscriptionId))
                 .andExpect(status().isOk())

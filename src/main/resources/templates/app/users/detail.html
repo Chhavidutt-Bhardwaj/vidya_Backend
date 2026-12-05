@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Account profile (/app/users/{code}?tab=overview|access|sessions|activity).
+  Data from com.vidya.web.app.users.UserWebController#detail (${d}: UserManagementViews.Detail, ${p}: profile).
+  Tabs appear only with the permission to read them (ACCESS_CONTROL_READ, SESSION_READ, AUDIT_READ).
+  Buttons appear only when the viewer may change this account and has the permission; the server checks
+  both again. Every change opens a confirmation dialog and posts with CSRF (th:action). No password hash,
+  token or session secret is part of the model.
+-->
+<main class="vd-content vd-user-detail">
+
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <!-- Shown once, right after creation. -->
+    <div class="vd-alert vd-alert-warning vd-credentials" role="status" th:if="${newCredentials != null}" data-flash-credentials>
+        <strong>Account created.</strong> Give these sign-in details to the account holder securely. The temporary
+        password is shown only now and cannot be displayed again.
+        <dl class="vd-dl mt-2 mb-0">
+            <div><dt>E-mail</dt><dd th:text="${newCredentials.email}">e-mail</dd></div>
+            <div><dt>Temporary password</dt>
+                <dd><code th:text="${newCredentials.temporaryPassword}">secret</code>
+                    <button type="button" class="vd-copy-btn" th:data-vd-copy="${newCredentials.temporaryPassword}"
+                            aria-label="Copy temporary password" title="Copy temporary password"><svg th:replace="~{fragments/icons :: icon('copy')}"></svg></button></dd></div>
+        </dl>
+    </div>
+
+    <!-- ============================ Summary ============================ -->
+    <section class="vd-card vd-card-pad vd-school-head" aria-label="Account summary">
+        <div class="vd-school-head-main">
+            <span class="vd-entity-mark vd-entity-mark-lg" aria-hidden="true" th:text="${vh.initials(p.fullName)}">AR</span>
+            <span class="vd-code vd-code-copy">
+                <span th:text="${p.userCode}">USR</span>
+                <button type="button" class="vd-copy-btn" th:data-vd-copy="${p.userCode}" aria-label="Copy user code"
+                        title="Copy user code"><svg th:replace="~{fragments/icons :: icon('copy')}"></svg></button>
+            </span>
+            <span class="vd-pill vd-tone-primary" th:text="${uv.accountType(p.accountType)}" data-field="account-type">Type</span>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${uv.tone(p.status)}" th:text="${uv.status(p.status)}" data-field="status">Active</span>
+            <span class="vd-pill vd-tone-danger" th:if="${p.locked}" data-field="locked">Locked</span>
+            <span class="vd-pill vd-tone-primary" th:if="${d.access != null and d.access.superUser}" data-field="super-user">Super user</span>
+        </div>
+        <div class="vd-school-actions">
+            <a class="btn btn-sm btn-outline-secondary" th:if="${canUpdate}" th:href="@{/app/users/{c}/edit(c=${p.userCode})}"
+               data-action="EDIT">Edit profile</a>
+            <button type="button" class="btn btn-sm" th:each="a : ${actions}"
+                    th:classappend="${a.removesAccess()} ? 'btn-outline-danger' : 'btn-primary'"
+                    data-bs-toggle="modal" th:attr="data-bs-target='#vd-acc-' + ${a.name()}"
+                    th:data-action="${a.name()}" th:text="${a.label()}">Action</button>
+        </div>
+        <p class="vd-cell-sub mb-0 w-100" th:if="${d.restriction != null}" data-field="restriction" th:text="${d.restriction}">Restriction</p>
+    </section>
+
+    <nav class="vd-tabs" aria-label="Account sections">
+        <a th:each="t : ${tabs}" class="vd-tab" th:classappend="${t.key == tab} ? 'active'"
+           th:aria-current="${t.key == tab} ? 'page' : null" th:data-tab="${t.key}"
+           th:href="@{${t.href}}" th:text="${t.label}">Overview</a>
+    </nav>
+
+    <!-- ============================ Overview ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'overview'}" data-panel="overview" aria-label="Overview">
+        <div class="row g-4">
+            <div class="col-12 col-lg-6">
+                <h2 class="vd-card-title mb-3">Profile</h2>
+                <dl class="vd-dl">
+                    <div><dt>Name</dt><dd th:text="${p.fullName}">Name</dd></div>
+                    <div><dt>E-mail</dt><dd class="text-break" th:text="${p.email}">mail</dd></div>
+                    <div><dt>Mobile</dt><dd th:text="${p.phone ?: '—'}">phone</dd></div>
+                    <div><dt>User code</dt><dd><code th:text="${p.userCode}">USR</code></dd></div>
+                    <div><dt>Account type</dt><dd th:text="${uv.accountType(p.accountType)} + ' (' + ${uv.scope(p.scope)} + ')'">Type</dd></div>
+                    <div><dt>Created</dt><dd th:text="${vh.dateTime(p.createdAt)} + (${p.createdByName != null} ? ' by ' + ${p.createdByName} : '')">—</dd></div>
+                    <div><dt>Last updated</dt><dd th:text="${vh.dateTime(p.updatedAt)} + (${p.updatedByName != null} ? ' by ' + ${p.updatedByName} : '')">—</dd></div>
+                </dl>
+            </div>
+            <div class="col-12 col-lg-6">
+                <h2 class="vd-card-title mb-3">Sign-in state</h2>
+                <dl class="vd-dl">
+                    <div><dt>Status</dt><dd th:text="${uv.status(p.status)}" data-field="overview-status">Active</dd></div>
+                    <div><dt>Locked</dt><dd th:text="${p.locked} ? 'Yes, until ' + ${vh.dateTime(p.lockedUntil)} : 'No'" data-field="overview-lock">No</dd></div>
+                    <div><dt>Failed sign-ins in a row</dt><dd th:text="${p.failedLoginAttempts}">0</dd></div>
+                    <div><dt>Last sign-in</dt><dd th:text="${p.lastLoginAt != null ? vh.dateTime(p.lastLoginAt) : 'Never'}">Never</dd></div>
+                </dl>
+                <p class="vd-cell-sub mb-0" th:if="${p.status.name() != 'ACTIVE'}">This account cannot sign in until it is activated.</p>
+                <p class="vd-cell-sub mb-0" th:if="${d.self}">This is your own account. Changes to your own access are not made here.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================ Roles & permissions ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'access' and d.access != null}" data-panel="access" aria-label="Roles and permissions"
+             th:with="acc=${d.access}">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-roles">Roles</h2>
+            <span class="vd-card-meta">The account type is the main role; assigned roles add to it.</span>
+        </div>
+        <div class="table-responsive">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-roles">
+                <thead><tr><th scope="col">Role</th><th scope="col">Scope</th><th scope="col">State</th><th scope="col">Assigned</th>
+                    <th scope="col" th:if="${canManageRoles}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="r : ${acc.roles}" th:data-role="${r.roleCode}">
+                    <td><span class="vd-cell-title" th:text="${r.roleName}">Role</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${r.primary}">Account type</span>
+                        <div class="vd-cell-sub" th:text="${r.roleCode}">CODE</div></td>
+                    <td th:text="${uv.scope(r.scope)}">Platform</td>
+                    <td><span class="vd-pill" th:classappend="${r.effective} ? 'vd-tone-success' : 'vd-tone-neutral'"
+                              th:text="${r.effective} ? 'In effect' : 'Not in effect'">In effect</span>
+                        <div class="vd-cell-sub" th:if="${r.validUntil != null}" th:text="'Until ' + ${vh.dateTime(r.validUntil)}">Until</div></td>
+                    <td class="vd-cell-sub">
+                        <span th:if="${r.primary}">—</span>
+                        <th:block th:unless="${r.primary}">
+                            <span th:text="${vh.dateTime(r.assignedAt)}">When</span>
+                            <span th:if="${r.assignedBy != null and acc.assignedByNames.get(r.assignedBy) != null}"
+                                  th:text="' by ' + ${acc.assignedByNames.get(r.assignedBy)}">by</span>
+                        </th:block>
+                    </td>
+                    <td class="text-end" th:if="${canManageRoles}">
+                        <th:block th:unless="${r.primary}">
+                            <button type="button" class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                    th:attr="data-bs-target='#vd-revoke-' + ${r.assignmentId}" data-action="REVOKE_ROLE">Revoke</button>
+                            <div class="modal fade text-start" tabindex="-1" th:id="'vd-revoke-' + ${r.assignmentId}" aria-hidden="true"
+                                 th:attr="aria-labelledby='vd-revoke-t-' + ${r.assignmentId}">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <form class="modal-content" method="post"
+                                          th:action="@{/app/users/{c}/roles/{a}/revoke(c=${p.userCode},a=${r.assignmentId})}">
+                                        <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-revoke-t-' + ${r.assignmentId}">Revoke role?</h2>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                        <div class="modal-body text-wrap"><p class="mb-0" th:text="${p.fullName} + ' loses the ' + ${r.roleName} + ' role and its permissions at once.'">Text</p></div>
+                                        <div class="modal-footer">
+                                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                            <button type="submit" class="btn btn-danger" data-loading-text="Revoking">Revoke role</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </th:block>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <form class="vd-filters mt-3" method="post" th:action="@{/app/users/{c}/roles(c=${p.userCode})}" novalidate data-vd-validate
+              th:if="${canManageRoles and !assignable.isEmpty()}" aria-label="Assign a role" data-section="assign-role">
+            <div>
+                <label class="visually-hidden" for="vd-role-id">Role to assign</label>
+                <select class="form-select" id="vd-role-id" name="roleId" required>
+                    <option value="">Choose a role to assign</option>
+                    <option th:each="o : ${assignable}" th:value="${o.id}" th:text="${o.name} + ' (' + ${o.code} + ')'">Role</option>
+                </select>
+                <div class="invalid-feedback">Choose a role.</div>
+            </div>
+            <div class="vd-filter-search">
+                <label class="visually-hidden" for="vd-role-notes">Notes</label>
+                <input class="form-control" id="vd-role-notes" name="notes" maxlength="500" placeholder="Notes (optional)" autocomplete="off">
+            </div>
+            <div class="vd-filter-actions"><button type="submit" class="btn btn-primary" data-loading-text="Assigning">Assign role</button></div>
+        </form>
+        <p class="vd-cell-sub mt-3 mb-0" th:if="${canManageRoles and assignable.isEmpty()}">There are no further roles you can assign to this account.
+            Roles appear here only when they fit the account type and you hold every permission they grant.</p>
+
+        <div class="row g-4 mt-1">
+            <div class="col-12 col-lg-7">
+                <h3 class="vd-card-title mb-2" id="vd-perms" th:text="'Effective permissions (' + ${acc.permissions.size()} + ')'">Effective permissions</h3>
+                <p class="vd-cell-sub" th:if="${acc.superUser}">This account holds a super-user role: it has every active permission
+                    except any that a DENY override removes.</p>
+                <th:block th:if="${acc.permissions.isEmpty()}"><div th:replace="~{fragments/states :: empty('This account has no permissions.')}"></div></th:block>
+                <ul class="vd-perm-list" th:unless="${acc.permissions.isEmpty()}" data-section="permissions" aria-labelledby="vd-perms">
+                    <li th:each="perm : ${acc.permissions}"><code th:text="${perm}">CODE</code></li>
+                </ul>
+            </div>
+            <div class="col-12 col-lg-5">
+                <h3 class="vd-card-title mb-2" id="vd-overrides">Permission overrides</h3>
+                <th:block th:if="${acc.overrides.isEmpty()}"><div th:replace="~{fragments/states :: empty('No per-user overrides.')}"></div></th:block>
+                <ul class="vd-override-list" th:unless="${acc.overrides.isEmpty()}" data-section="overrides" aria-labelledby="vd-overrides">
+                    <li th:each="o : ${acc.overrides}">
+                        <span class="vd-pill" th:classappend="${o.effect.name() == 'DENY'} ? 'vd-tone-danger' : 'vd-tone-success'" th:text="${o.effect.name()}">GRANT</span>
+                        <code th:text="${o.permissionCode}">CODE</code>
+                        <div class="vd-cell-sub" th:if="${o.reason != null}" th:text="${o.reason}">Reason</div>
+                        <div class="vd-cell-sub" th:if="${o.validUntil != null}" th:text="'Until ' + ${vh.dateTime(o.validUntil)}">Until</div>
+                    </li>
+                </ul>
+                <p class="vd-cell-sub mt-2 mb-0">Overrides are managed in Roles &amp; access.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================ Sessions & sign-ins ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'sessions' and d.sessions != null}" data-panel="sessions" aria-label="Sessions and sign-ins">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-sessions">Sessions</h2>
+            <span class="vd-card-meta">Most recent 20 sessions</span>
+            <button type="button" class="btn btn-outline-danger btn-sm ms-auto" data-bs-toggle="modal" data-bs-target="#vd-revoke-all"
+                    th:if="${canManageSessions and !d.sessions.?[active].isEmpty()}" data-action="REVOKE_ALL_SESSIONS">Sign out everywhere</button>
+        </div>
+        <th:block th:if="${d.sessions.isEmpty()}"><div th:replace="~{fragments/states :: empty('This account has never signed in.')}"></div></th:block>
+        <div class="table-responsive" th:unless="${d.sessions.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-sessions">
+                <thead><tr><th scope="col">Device</th><th scope="col">IP address</th><th scope="col">Signed in</th>
+                    <th scope="col">Last activity</th><th scope="col">Expires / ended</th><th scope="col">State</th>
+                    <th scope="col" th:if="${canManageSessions}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="s, it : ${d.sessions}" th:data-session-state="${s.active} ? 'active' : 'ended'">
+                    <td><div th:text="${vh.join(s.browser, s.operatingSystem)}">Browser</div>
+                        <div class="vd-cell-sub" th:text="${vh.label(s.deviceType)}">Desktop</div></td>
+                    <td th:text="${s.ipAddress ?: '—'}">IP</td>
+                    <td class="vd-cell-sub text-nowrap" th:text="${vh.dateTime(s.createdAt)}">When</td>
+                    <td class="vd-cell-sub text-nowrap" th:text="${vh.dateTime(s.lastSeenAt)}">When</td>
+                    <td class="vd-cell-sub text-nowrap">
+                        <span th:if="${s.active}" th:text="'Expires ' + ${vh.dateTime(s.expiresAt)}">Expires</span>
+                        <span th:unless="${s.active}" th:text="${s.endedAt != null ? vh.dateTime(s.endedAt) + ' · ' + uv.reason(s.endReason) : 'Expired'}">Ended</span>
+                    </td>
+                    <td><span class="vd-pill" th:classappend="${s.active} ? 'vd-tone-success' : 'vd-tone-neutral'"
+                              th:text="${s.active} ? 'Active' : ${vh.label(s.status)}">Active</span></td>
+                    <td class="text-end" th:if="${canManageSessions}">
+                        <th:block th:if="${s.active}">
+                            <button type="button" class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                    th:attr="data-bs-target='#vd-session-' + ${it.index}" data-action="REVOKE_SESSION">Revoke</button>
+                            <div class="modal fade text-start" tabindex="-1" th:id="'vd-session-' + ${it.index}" aria-hidden="true"
+                                 th:attr="aria-labelledby='vd-session-t-' + ${it.index}">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <form class="modal-content" method="post"
+                                          th:action="@{/app/users/{c}/sessions/{s}/revoke(c=${p.userCode},s=${s.id})}">
+                                        <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-session-t-' + ${it.index}">Revoke this session?</h2>
+                                            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                        <div class="modal-body text-wrap"><p class="mb-0">The device is signed out on its next request. Other sessions are not affected.</p></div>
+                                        <div class="modal-footer">
+                                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                            <button type="submit" class="btn btn-danger" data-loading-text="Revoking">Revoke session</button>
+                                        </div>
+                                    </form>
+                                </div>
+                            </div>
+                        </th:block>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <h2 class="vd-card-title mt-4 mb-2" id="vd-logins">Recent sign-in activity</h2>
+        <th:block th:if="${d.logins.isEmpty()}"><div th:replace="~{fragments/states :: empty('No sign-in activity has been recorded.')}"></div></th:block>
+        <div class="table-responsive" th:unless="${d.logins.isEmpty()}">
+            <table class="table vd-table align-middle mb-0" aria-labelledby="vd-logins">
+                <thead><tr><th scope="col">Event</th><th scope="col">When</th><th scope="col">Device</th><th scope="col">IP address</th></tr></thead>
+                <tbody>
+                <tr th:each="l : ${d.logins}" th:data-login-event="${l.eventType.name()}">
+                    <td><span class="vd-pill" th:classappend="'vd-tone-' + ${uv.tone(l.eventType)}" th:text="${uv.event(l.eventType)}">Signed in</span>
+                        <div class="vd-cell-sub" th:if="${l.failureReason != null}" th:text="${uv.reason(l.failureReason)}">Reason</div></td>
+                    <td class="vd-cell-sub text-nowrap" th:text="${vh.dateTime(l.occurredAt)}">When</td>
+                    <td th:text="${vh.join(l.browser, l.operatingSystem)}">Browser</td>
+                    <td th:text="${l.ipAddress ?: '—'}">IP</td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Audit history ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'activity' and d.audit != null}" data-panel="activity" aria-labelledby="vd-audit">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-audit">Audit history</h2>
+            <span class="vd-card-meta">Most recent 30 entries</span>
+        </div>
+        <th:block th:if="${d.audit.isEmpty()}"><div th:replace="~{fragments/states :: empty('No audit entries for this account.')}"></div></th:block>
+        <ul class="vd-activity" th:unless="${d.audit.isEmpty()}" data-section="audit">
+            <li th:each="e : ${d.audit}" th:data-audit="${e.action}">
+                <span class="vd-activity-dot" aria-hidden="true"></span>
+                <div class="vd-activity-body">
+                    <div><span class="vd-cell-title" th:text="${uv.auditAction(e.action)}">Action</span>
+                        <span class="vd-cell-sub" th:text="'· ' + ${e.actorName}">· Actor</span></div>
+                    <details class="vd-details" th:unless="${e.details.isEmpty()}">
+                        <summary>Details</summary>
+                        <dl class="vd-dl mt-2">
+                            <div th:each="x : ${e.details}"><dt th:text="${uv.auditKey(x.key)}">Key</dt><dd th:text="${x.value}">Value</dd></div>
+                        </dl>
+                    </details>
+                </div>
+                <time class="vd-activity-time" th:datetime="${e.at}" th:text="${vh.dateTime(e.at)}">When</time>
+            </li>
+        </ul>
+    </section>
+
+    <!-- ============================ Dialogs ============================ -->
+    <div class="modal fade" tabindex="-1" id="vd-revoke-all" aria-labelledby="vd-revoke-all-t" aria-hidden="true" th:if="${canManageSessions}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/users/{c}/sessions/revoke-all(c=${p.userCode})}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-revoke-all-t">Sign out everywhere?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body"><p class="mb-0" th:text="'Every active session of ' + ${p.fullName} + ' ends at once. The account itself stays as it is.'">Text</p></div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" data-loading-text="Signing out">Sign out everywhere</button></div>
+            </form>
+        </div>
+    </div>
+
+    <th:block th:each="a : ${actions}">
+        <div class="modal fade" tabindex="-1" th:id="'vd-acc-' + ${a.name()}" th:attr="aria-labelledby='vd-acc-t-' + ${a.name()}" aria-hidden="true">
+            <div class="modal-dialog modal-dialog-centered">
+                <form class="modal-content" method="post" th:action="@{/app/users/{c}/account(c=${p.userCode})}" novalidate data-vd-validate>
+                    <input type="hidden" name="action" th:value="${a.name()}">
+                    <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-acc-t-' + ${a.name()}" th:text="${a.label()} + ' account?'">Action?</h2>
+                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                    <div class="modal-body">
+                        <p th:switch="${a.name()}">
+                            <span th:case="'ACTIVATE'" th:text="${p.fullName} + ' can sign in again' + (${p.locked} ? ' once the lock ends or is lifted.' : '.')">Text</span>
+                            <span th:case="'DEACTIVATE'" th:text="${p.fullName} + ' can no longer sign in and every active session ends now.'">Text</span>
+                            <span th:case="'SUSPEND'" th:text="${p.fullName} + ' is blocked and every active session ends now. Use this when access must be stopped pending a review.'">Text</span>
+                            <span th:case="'LOCK'" th:text="${p.fullName} + ' cannot sign in until the lock ends, and every active session ends now.'">Text</span>
+                            <span th:case="'UNLOCK'" th:text="'The lock is lifted and the failed sign-in counter is reset for ' + ${p.fullName} + '.'">Text</span>
+                        </p>
+                        <th:block th:if="${a.name() == 'LOCK'}">
+                            <label class="form-label" for="vd-lock-for">Lock for (required)</label>
+                            <select class="form-select" id="vd-lock-for" name="lockFor" required>
+                                <option value="">Choose a duration</option>
+                                <option th:each="o : ${uv.lockDurations()}" th:value="${o.key}" th:text="${o.value}">1 hour</option>
+                            </select>
+                            <div class="invalid-feedback">Choose a duration.</div>
+                        </th:block>
+                        <label class="form-label mt-3" th:for="'vd-acc-reason-' + ${a.name()}"
+                               th:text="${a.removesAccess()} ? 'Reason (required)' : 'Reason (optional)'">Reason</label>
+                        <textarea class="form-control" th:id="'vd-acc-reason-' + ${a.name()}" name="reason" rows="3" maxlength="500"
+                                  th:required="${a.removesAccess()}"></textarea>
+                        <div class="invalid-feedback">Please give a reason.</div>
+                        <div class="form-text">Recorded in the audit history.</div>
+                    </div>
+                    <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                        <button type="submit" class="btn" th:classappend="${a.removesAccess()} ? 'btn-danger' : 'btn-primary'"
+                                data-loading-text="Saving" th:text="${a.label()}">Confirm</button></div>
+                </form>
+            </div>
+        </div>
+    </th:block>
+</main>
+</body>
+</html>

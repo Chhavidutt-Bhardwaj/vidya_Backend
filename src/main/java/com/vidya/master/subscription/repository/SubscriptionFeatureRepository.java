@@ -27,4 +27,6 @@ public interface SubscriptionFeatureRepository extends JpaRepository<Subscriptio
     List<SubscriptionFeature> findByStatusOrderByDisplayOrderAsc(FeatureStatus status);
 
     List<SubscriptionFeature> findAllByOrderByDisplayOrderAsc();
+
+    List<SubscriptionFeature> findByFeatureCodeIn(java.util.Collection<String> featureCodes);
 }

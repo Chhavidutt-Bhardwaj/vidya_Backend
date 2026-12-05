@@ -1,6 +1,11 @@
 package com.vidya.master.school.service;
 
+import com.vidya.common.exception.BusinessException;
+import com.vidya.common.exception.InvalidStateTransitionException;
 import com.vidya.common.exception.ResourceNotFoundException;
+import com.vidya.master.audit.service.AdminAuditService;
+import com.vidya.master.audit.service.AdminAuditService.Action;
+import com.vidya.master.school.entity.DocumentVerificationStatus;
 import com.vidya.common.util.CodeGenerator;
 import com.vidya.master.school.dto.CompleteSchoolProfileRequest;
 import com.vidya.master.school.dto.CompleteSchoolProfileResponse;
@@ -52,6 +57,10 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     private final SchoolDocumentRepository documentRepository;
     private final SchoolRelationshipService relationshipService;
     private final SchoolMapper schoolMapper;
+    private final AdminAuditService auditService;
+
+    /** Longest accepted document rejection reason. */
+    public static final int MAX_REJECTION_REASON = 1000;
 
     private School getSchoolOrThrow(UUID schoolId) {
         return schoolRepository.findById(schoolId)
@@ -66,7 +75,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         log.info("Adding contact [{}] for school [{}]", request.fullName(), schoolId);
         School school = getSchoolOrThrow(schoolId);
         SchoolBranch branch = request.branchId() != null
-                ? branchRepository.findById(request.branchId()).orElse(null)
+                ? branchOf(schoolId, request.branchId())
                 : null;
 
         boolean isPrimary = Boolean.TRUE.equals(request.isPrimary());
@@ -91,6 +100,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         );
 
         SchoolContactDetail saved = contactDetailRepository.save(contact);
+        audit("SCHOOL_CONTACT", saved, Action.CREATE);
         return SchoolContactResponse.fromEntity(saved);
     }
 
@@ -108,6 +118,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public SchoolContactResponse updateContact(UUID schoolId, UUID contactId, SchoolContactRequest request) {
         getSchoolOrThrow(schoolId);
         SchoolContactDetail contact = contactDetailRepository.findById(contactId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolContactDetail", contactId));
 
         if (Boolean.TRUE.equals(request.isPrimary()) && !contact.isPrimaryContact()) {
@@ -127,10 +138,11 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         contact.setAlternatePhone(request.alternatePhone());
 
         if (request.branchId() != null) {
-            contact.setBranch(branchRepository.findById(request.branchId()).orElse(null));
+            contact.setBranch(branchOf(schoolId, request.branchId()));
         }
 
         SchoolContactDetail updated = contactDetailRepository.save(contact);
+        audit("SCHOOL_CONTACT", updated, Action.UPDATE);
         return SchoolContactResponse.fromEntity(updated);
     }
 
@@ -139,8 +151,10 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public void deleteContact(UUID schoolId, UUID contactId) {
         getSchoolOrThrow(schoolId);
         SchoolContactDetail contact = contactDetailRepository.findById(contactId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolContactDetail", contactId));
         contactDetailRepository.delete(contact);
+        audit("SCHOOL_CONTACT", contact, Action.DELETE);
     }
 
     // ================= ADDRESSES =================
@@ -151,7 +165,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         log.info("Adding address for school [{}] in city [{}]", schoolId, request.city());
         School school = getSchoolOrThrow(schoolId);
         SchoolBranch branch = request.branchId() != null
-                ? branchRepository.findById(request.branchId()).orElse(null)
+                ? branchOf(schoolId, request.branchId())
                 : null;
 
         boolean isPrimary = Boolean.TRUE.equals(request.isPrimary());
@@ -180,6 +194,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         );
 
         SchoolAddress saved = addressRepository.save(address);
+        audit("SCHOOL_ADDRESS", saved, Action.CREATE);
         return SchoolAddressResponse.fromEntity(saved);
     }
 
@@ -197,6 +212,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public SchoolAddressResponse updateAddress(UUID schoolId, UUID addressId, SchoolAddressRequest request) {
         getSchoolOrThrow(schoolId);
         SchoolAddress address = addressRepository.findById(addressId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolAddress", addressId));
 
         if (Boolean.TRUE.equals(request.isPrimary()) && !address.isPrimaryAddress()) {
@@ -220,10 +236,11 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         address.setLongitude(request.longitude());
 
         if (request.branchId() != null) {
-            address.setBranch(branchRepository.findById(request.branchId()).orElse(null));
+            address.setBranch(branchOf(schoolId, request.branchId()));
         }
 
         SchoolAddress updated = addressRepository.save(address);
+        audit("SCHOOL_ADDRESS", updated, Action.UPDATE);
         return SchoolAddressResponse.fromEntity(updated);
     }
 
@@ -232,8 +249,10 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public void deleteAddress(UUID schoolId, UUID addressId) {
         getSchoolOrThrow(schoolId);
         SchoolAddress address = addressRepository.findById(addressId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolAddress", addressId));
         addressRepository.delete(address);
+        audit("SCHOOL_ADDRESS", address, Action.DELETE);
     }
 
     // ================= BOARD AFFILIATIONS (CBSE, HBSE, etc.) =================
@@ -267,6 +286,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         );
 
         SchoolBoardAffiliation saved = boardAffiliationRepository.save(affiliation);
+        audit("SCHOOL_BOARD", saved, Action.CREATE);
         return SchoolBoardAffiliationResponse.fromEntity(saved);
     }
 
@@ -284,6 +304,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public SchoolBoardAffiliationResponse updateBoardAffiliation(UUID schoolId, UUID affiliationId, SchoolBoardAffiliationRequest request) {
         getSchoolOrThrow(schoolId);
         SchoolBoardAffiliation affiliation = boardAffiliationRepository.findById(affiliationId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolBoardAffiliation", affiliationId));
 
         if (Boolean.TRUE.equals(request.isPrimaryBoard()) && !affiliation.isPrimaryBoard()) {
@@ -305,6 +326,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         if (request.status() != null) affiliation.setStatus(request.status());
 
         SchoolBoardAffiliation updated = boardAffiliationRepository.save(affiliation);
+        audit("SCHOOL_BOARD", updated, Action.UPDATE);
         return SchoolBoardAffiliationResponse.fromEntity(updated);
     }
 
@@ -313,8 +335,10 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public void deleteBoardAffiliation(UUID schoolId, UUID affiliationId) {
         getSchoolOrThrow(schoolId);
         SchoolBoardAffiliation affiliation = boardAffiliationRepository.findById(affiliationId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolBoardAffiliation", affiliationId));
         boardAffiliationRepository.delete(affiliation);
+        audit("SCHOOL_BOARD", affiliation, Action.DELETE);
     }
 
     // ================= DOCUMENTS & CERTIFICATES =================
@@ -339,6 +363,7 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         );
 
         SchoolDocument saved = documentRepository.save(document);
+        audit("SCHOOL_DOCUMENT", saved, Action.CREATE);
         return SchoolDocumentResponse.fromEntity(saved);
     }
 
@@ -356,10 +381,22 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public SchoolDocumentResponse verifyDocument(UUID schoolId, UUID documentId, UUID verifiedByUserId) {
         getSchoolOrThrow(schoolId);
         SchoolDocument document = documentRepository.findById(documentId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolDocument", documentId));
 
+        if (verifiedByUserId == null) {
+            throw new BusinessException("Document verification requires the signed-in verifier");
+        }
+        DocumentVerificationStatus before = document.getVerificationStatus();
+        if (before == DocumentVerificationStatus.VERIFIED) {
+            throw new InvalidStateTransitionException("SchoolDocument", before.name(), DocumentVerificationStatus.VERIFIED.name());
+        }
         document.verify(verifiedByUserId);
         SchoolDocument updated = documentRepository.save(document);
+        auditService.record("SCHOOL_DOCUMENT", documentId, Action.STATUS_CHANGE,
+                AdminAuditService.values("schoolCode", document.getSchool().getSchoolCode(), "verificationStatus", before),
+                AdminAuditService.values("schoolCode", document.getSchool().getSchoolCode(),
+                        "verificationStatus", DocumentVerificationStatus.VERIFIED));
         return SchoolDocumentResponse.fromEntity(updated);
     }
 
@@ -368,10 +405,29 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public SchoolDocumentResponse rejectDocument(UUID schoolId, UUID documentId, UUID rejectedByUserId, String reason) {
         getSchoolOrThrow(schoolId);
         SchoolDocument document = documentRepository.findById(documentId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolDocument", documentId));
 
-        document.reject(rejectedByUserId, reason);
+        if (rejectedByUserId == null) {
+            throw new BusinessException("Document rejection requires the signed-in reviewer");
+        }
+        if (reason == null || reason.isBlank()) {
+            throw new BusinessException("A reason is required to reject a document");
+        }
+        String cleanReason = reason.trim();
+        if (cleanReason.length() > MAX_REJECTION_REASON) {
+            throw new BusinessException("The rejection reason must not exceed " + MAX_REJECTION_REASON + " characters");
+        }
+        DocumentVerificationStatus before = document.getVerificationStatus();
+        if (before == DocumentVerificationStatus.REJECTED) {
+            throw new InvalidStateTransitionException("SchoolDocument", before.name(), DocumentVerificationStatus.REJECTED.name());
+        }
+        document.reject(rejectedByUserId, cleanReason);
         SchoolDocument updated = documentRepository.save(document);
+        auditService.record("SCHOOL_DOCUMENT", documentId, Action.STATUS_CHANGE,
+                AdminAuditService.values("schoolCode", document.getSchool().getSchoolCode(), "verificationStatus", before),
+                AdminAuditService.values("schoolCode", document.getSchool().getSchoolCode(),
+                        "verificationStatus", DocumentVerificationStatus.REJECTED, "reason", cleanReason));
         return SchoolDocumentResponse.fromEntity(updated);
     }
 
@@ -380,8 +436,10 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
     public void deleteDocument(UUID schoolId, UUID documentId) {
         getSchoolOrThrow(schoolId);
         SchoolDocument document = documentRepository.findById(documentId)
+                .filter(e -> ownedBy(e.getSchool(), schoolId))
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolDocument", documentId));
         documentRepository.delete(document);
+        audit("SCHOOL_DOCUMENT", document, Action.DELETE);
     }
 
     // ================= AGGREGATED 360 PROFILE =================
@@ -499,5 +557,45 @@ public class SchoolDetailServiceImpl implements SchoolDetailService {
         }
 
         return getCompleteSchoolProfile(schoolId);
+    }
+
+    // ================= OWNERSHIP AND AUDIT HELPERS =================
+
+    /**
+     * A child record (contact, address, board, document) is only ever read or changed through the
+     * school it belongs to. Without this, access to one school's URL would allow changing another
+     * school's records by id.
+     */
+    private static boolean ownedBy(School owner, UUID schoolId) {
+        return owner != null && owner.getId() != null && owner.getId().equals(schoolId);
+    }
+
+    /** The referenced branch, which must belong to the same school; {@code null} when none is given. */
+    private SchoolBranch branchOf(UUID schoolId, UUID branchId) {
+        if (branchId == null) {
+            return null;
+        }
+        return branchRepository.findByIdAndSchoolId(branchId, schoolId)
+                .orElseThrow(() -> new ResourceNotFoundException("SchoolBranch", branchId));
+    }
+
+    private void audit(String entityType, SchoolContactDetail e, Action action) {
+        auditService.record(entityType, e.getId(), action, null,
+                AdminAuditService.values("schoolCode", e.getSchool().getSchoolCode(), "type", e.getContactType()));
+    }
+
+    private void audit(String entityType, SchoolAddress e, Action action) {
+        auditService.record(entityType, e.getId(), action, null,
+                AdminAuditService.values("schoolCode", e.getSchool().getSchoolCode(), "type", e.getAddressType()));
+    }
+
+    private void audit(String entityType, SchoolBoardAffiliation e, Action action) {
+        auditService.record(entityType, e.getId(), action, null,
+                AdminAuditService.values("schoolCode", e.getSchool().getSchoolCode(), "board", e.getBoardType()));
+    }
+
+    private void audit(String entityType, SchoolDocument e, Action action) {
+        auditService.record(entityType, e.getId(), action, null,
+                AdminAuditService.values("schoolCode", e.getSchool().getSchoolCode(), "type", e.getDocumentType()));
     }
 }

@@ -4,6 +4,7 @@ import com.vidya.master.payment.entity.PaymentMethod;
 import lombok.Builder;
 import lombok.Getter;
 
+import java.math.BigDecimal;
 import java.util.Map;
 
 @Getter
@@ -15,4 +16,11 @@ public class PaymentVerificationResult {
     private PaymentMethod paymentMethod;
     private String failureReason;
     private Map<String, Object> rawResponse;
+    /**
+     * Amount / currency the provider reports, only when they come from an authenticated source. Razorpay's
+     * checkout signature covers just order and payment ids (the order, created by the platform, fixes the amount),
+     * so its verification leaves these null.
+     */
+    private BigDecimal amount;
+    private String currency;
 }

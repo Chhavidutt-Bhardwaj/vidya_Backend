@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Add / edit forms of School Management. ${kind} picks the field set; ${formAction} is built on the
+  server from the stored school code. The form posts with a CSRF token (th:action).
+  Data from com.vidya.web.app.school.SchoolProfileWebController.
+-->
+<main class="vd-content vd-school-form">
+    <section class="vd-card vd-card-pad vd-form-card">
+        <div class="vd-alert vd-alert-error" role="alert" th:if="${formError != null}" th:text="${formError}"
+             data-flash="error">Could not save.</div>
+        <div class="vd-alert vd-alert-error" role="alert"
+             th:if="${#fields.hasErrors('${form.*}')}" data-state="invalid">Please correct the highlighted fields.</div>
+
+        <form method="post" th:action="@{${formAction}}" th:object="${form}" novalidate data-vd-validate class="vd-form" th:data-form="${kind}">
+
+            <!-- ---------- Core school details ---------- -->
+            <div class="vd-form-grid" th:if="${kind == 'school'}">
+                <div th:replace="~{fragments/fields :: text('schoolName', 'School name', 'text', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('legalName', 'Legal name', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('registrationNumber', 'Registration number', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: select('board', 'Board', ${boards}, false)}"></div>
+                <div th:replace="~{fragments/fields :: select('schoolType', 'School type', ${schoolTypes}, false)}"></div>
+                <div th:replace="~{fragments/fields :: text('email', 'School email', 'email', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('phone', 'Phone', 'tel', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('website', 'Website', 'url', false)}"></div>
+            </div>
+
+            <!-- ---------- Branch ---------- -->
+            <div class="vd-form-grid" th:if="${kind == 'branch'}">
+                <div th:replace="~{fragments/fields :: text('branchName', 'Branch name', 'text', true)}"></div>
+                <div th:replace="~{fragments/fields :: check('mainBranch', 'Main branch of the school')}"></div>
+                <div th:replace="~{fragments/fields :: text('addressLine1', 'Address line 1', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('addressLine2', 'Address line 2', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('city', 'City', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('state', 'State', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('pincode', 'Pincode', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('country', 'Country', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('contactEmail', 'Contact email', 'email', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('contactPhone', 'Contact phone', 'tel', false)}"></div>
+            </div>
+
+            <!-- ---------- Contact ---------- -->
+            <div class="vd-form-grid" th:if="${kind == 'contact'}">
+                <div th:replace="~{fragments/fields :: select('contactType', 'Contact type', ${contactTypes}, true)}"></div>
+                <div th:replace="~{fragments/fields :: branch('branchCode', ${branchOptions})}"></div>
+                <div th:replace="~{fragments/fields :: text('fullName', 'Full name', 'text', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('designation', 'Designation', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('email', 'Email', 'email', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('phone', 'Phone', 'tel', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('alternatePhone', 'Alternate phone', 'tel', false)}"></div>
+                <div th:replace="~{fragments/fields :: check('primary', 'Primary contact for this type')}"></div>
+            </div>
+
+            <!-- ---------- Address ---------- -->
+            <div class="vd-form-grid" th:if="${kind == 'address'}">
+                <div th:replace="~{fragments/fields :: select('addressType', 'Address type', ${addressTypes}, true)}"></div>
+                <div th:replace="~{fragments/fields :: branch('branchCode', ${branchOptions})}"></div>
+                <div th:replace="~{fragments/fields :: text('addressLine1', 'Address line 1', 'text', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('addressLine2', 'Address line 2', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('city', 'City', 'text', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('state', 'State', 'text', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('pincode', 'Pincode', 'text', true)}"></div>
+                <div th:replace="~{fragments/fields :: text('country', 'Country', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('landmark', 'Landmark', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('latitude', 'Latitude', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('longitude', 'Longitude', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: check('primary', 'Primary address')}"></div>
+            </div>
+
+            <!-- ---------- Board affiliation ---------- -->
+            <div class="vd-form-grid" th:if="${kind == 'board'}">
+                <div th:replace="~{fragments/fields :: select('boardType', 'Board', ${boardTypes}, true)}"></div>
+                <div th:replace="~{fragments/fields :: text('boardName', 'Board name (if other)', 'text', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('affiliationNumber', 'Affiliation number', 'text', true)}"></div>
+                <div th:replace="~{fragments/fields :: select('affiliationLevel', 'Level', ${boardLevels}, false)}"></div>
+                <div th:replace="~{fragments/fields :: text('validFrom', 'Valid from', 'date', false)}"></div>
+                <div th:replace="~{fragments/fields :: text('validTo', 'Valid to', 'date', false)}"></div>
+                <div class="vd-field-error" th:if="${#fields.hasErrors('dateRangeValid')}" th:errors="*{dateRangeValid}"
+                     role="alert">Date range error</div>
+                <div th:replace="~{fragments/fields :: select('status', 'Status', ${boardStatuses}, false)}"></div>
+                <div th:replace="~{fragments/fields :: text('affiliationLetterUrl', 'Affiliation letter link (http/https)', 'url', false)}"></div>
+                <div th:replace="~{fragments/fields :: check('primaryBoard', 'Primary board')}"></div>
+            </div>
+
+            <div class="vd-form-actions">
+                <a class="btn btn-outline-secondary" th:href="@{${cancelHref}}">Cancel</a>
+                <button type="submit" class="btn btn-primary" data-loading-text="Saving">Save</button>
+            </div>
+        </form>
+    </section>
+</main>
+</body>
+</html>

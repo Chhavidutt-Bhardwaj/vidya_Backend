@@ -66,6 +66,7 @@ class ConcurrencyAndRaceConditionTest {
     @Mock private OnboardingActivityRepository activityRepository;
     @Mock private SchoolRepository schoolRepository;
     @Mock private PaymentTransactionRepository paymentTransactionRepository;
+    @Mock private com.vidya.master.subscription.repository.SchoolSubscriptionRepository subscriptionRepository;
     @Mock private TenantRepository tenantRepository;
     @Mock private TenantProvisioningRepository provisioningRepository;
     @Mock private ApplicationEventPublisher eventPublisher;
@@ -101,7 +102,7 @@ class ConcurrencyAndRaceConditionTest {
     void concurrentPaymentCallbacks_HandledIdempotently() throws Exception {
         OnboardingMapper onboardingMapper = new OnboardingMapper();
         SchoolOnboardingWorkflowServiceImpl workflowService = new SchoolOnboardingWorkflowServiceImpl(
-                onboardingRepository, schoolRepository, null, null,
+                onboardingRepository, schoolRepository, null, subscriptionRepository,
                 null, null, paymentTransactionRepository, tenantRepository,
                 provisioningRepository, null, null, null, activityRepository
         );
@@ -111,6 +112,12 @@ class ConcurrencyAndRaceConditionTest {
 
         when(onboardingRepository.findById(onboardingId)).thenReturn(Optional.of(onboarding));
         when(onboardingRepository.save(any(SchoolOnboarding.class))).thenAnswer(i -> i.getArgument(0));
+        UUID subscriptionId = UUID.randomUUID();
+        com.vidya.master.subscription.entity.SchoolSubscription current =
+                mock(com.vidya.master.subscription.entity.SchoolSubscription.class);
+        when(current.getId()).thenReturn(subscriptionId);
+        when(current.getStatus()).thenReturn(com.vidya.master.subscription.entity.SubscriptionStatus.ACTIVE);
+        when(subscriptionRepository.findBySchoolId(schoolId)).thenReturn(List.of(current));
 
         int threadCount = 10;
         ExecutorService executor = Executors.newFixedThreadPool(threadCount);
@@ -124,6 +131,7 @@ class ConcurrencyAndRaceConditionTest {
                         .transactionCode("TXN-CONC-01")
                         .onboardingId(onboardingId)
                         .schoolId(schoolId)
+                        .subscriptionId(subscriptionId)
                         .amount(new BigDecimal("10000.00"))
                         .currency("INR")
                         .paymentProvider(PaymentProvider.RAZORPAY)

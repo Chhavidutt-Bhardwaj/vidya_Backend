@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Previous / next paging for Access Management lists (rows: Page, query: AccessListQuery). -->
+<nav th:fragment="pager(rows, query)" class="vd-pager" aria-label="Pages" th:if="${rows != null and (rows.totalPages > 1 or rows.number > 0)}">
+    <span class="vd-card-meta" th:text="'Page ' + ${rows.number + 1} + ' of ' + ${rows.totalPages > 0 ? rows.totalPages : 1}">Page 1 of 1</span>
+    <ul class="pagination pagination-sm mb-0">
+        <li class="page-item" th:classappend="${rows.first} ? 'disabled'">
+            <a class="page-link" th:if="${!rows.first}" th:href="@{${query.pageUrl(rows.number - 1)}}" rel="prev">Previous</a>
+            <span class="page-link" th:if="${rows.first}">Previous</span>
+        </li>
+        <li class="page-item" th:classappend="${rows.last} ? 'disabled'">
+            <a class="page-link" th:if="${!rows.last}" th:href="@{${query.pageUrl(rows.number + 1)}}" rel="next">Next</a>
+            <span class="page-link" th:if="${rows.last}">Next</span>
+        </li>
+    </ul>
+</nav>
+</body>
+</html>

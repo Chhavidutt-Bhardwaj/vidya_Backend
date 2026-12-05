@@ -58,9 +58,14 @@ class SchoolSubscriptionServiceTest {
     private UUID planId;
     private UUID subscriptionId;
 
+    private com.vidya.master.school.entity.School school;
+
     @BeforeEach
     void setUp() {
         schoolId = UUID.randomUUID();
+        school = new com.vidya.master.school.entity.School("SCH-T1", "Test School", null, null, null, null,
+                "t@example.invalid", "+910000000000", null, com.vidya.master.school.entity.SchoolStatus.ACTIVE);
+        school.setId(schoolId);
         planId = UUID.randomUUID();
         subscriptionId = UUID.randomUUID();
 
@@ -105,7 +110,7 @@ class SchoolSubscriptionServiceTest {
         SubscribeSchoolRequest request = new SubscribeSchoolRequest(
                 schoolId, planId, BillingCycle.MONTHLY, BigDecimal.ZERO, true, false);
 
-        when(schoolRepository.existsById(schoolId)).thenReturn(true);
+        when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(school));
         when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(samplePlan));
         when(schoolSubscriptionRepository.findBySubscriptionCode(any())).thenReturn(Optional.empty());
         when(schoolSubscriptionRepository.save(any(SchoolSubscription.class))).thenAnswer(inv -> {
@@ -130,7 +135,7 @@ class SchoolSubscriptionServiceTest {
         SubscribeSchoolRequest request = new SubscribeSchoolRequest(
                 schoolId, planId, BillingCycle.MONTHLY, BigDecimal.ZERO, true, true);
 
-        when(schoolRepository.existsById(schoolId)).thenReturn(true);
+        when(schoolRepository.findById(schoolId)).thenReturn(Optional.of(school));
         when(subscriptionPlanRepository.findById(planId)).thenReturn(Optional.of(samplePlan));
         when(schoolSubscriptionRepository.findBySubscriptionCode(any())).thenReturn(Optional.empty());
         when(schoolSubscriptionRepository.save(any(SchoolSubscription.class))).thenAnswer(inv -> {
@@ -180,5 +185,30 @@ class SchoolSubscriptionServiceTest {
 
         assertThatThrownBy(() -> schoolSubscriptionService.cancelSubscription(subscriptionId))
                 .isInstanceOf(InvalidStateTransitionException.class);
+    }
+
+    @Test
+    @DisplayName("Suspend, reactivate and cancel clear cached access; a refused transition does not")
+    void statusChangesPublishAccessChange() {
+        org.springframework.context.ApplicationEventPublisher publisher =
+                org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(schoolSubscriptionService, "eventPublisher", publisher);
+        when(schoolSubscriptionRepository.findById(subscriptionId)).thenReturn(Optional.of(sampleSubscription));
+        when(schoolSubscriptionRepository.save(any(SchoolSubscription.class))).thenReturn(sampleSubscription);
+
+        schoolSubscriptionService.suspendSubscription(subscriptionId, "Unpaid");
+        schoolSubscriptionService.reactivateSubscription(subscriptionId, null);
+        assertThatThrownBy(() -> schoolSubscriptionService.reactivateSubscription(subscriptionId, null))
+                .isInstanceOf(InvalidStateTransitionException.class);
+        schoolSubscriptionService.cancelSubscription(subscriptionId, "Closed");
+
+        org.mockito.ArgumentCaptor<com.vidya.security.access.service.AccessChangedEvent> events =
+                org.mockito.ArgumentCaptor.forClass(com.vidya.security.access.service.AccessChangedEvent.class);
+        verify(publisher, org.mockito.Mockito.times(3)).publishEvent(events.capture());
+        assertThat(events.getAllValues()).allSatisfy(e -> assertThat(e.userId()).as("all users' cached access").isNull());
+        assertThat(events.getAllValues()).extracting(com.vidya.security.access.service.AccessChangedEvent::reason)
+                .containsExactly("Subscription SUB-12345678 ACTIVE -> SUSPENDED",
+                        "Subscription SUB-12345678 SUSPENDED -> ACTIVE",
+                        "Subscription SUB-12345678 ACTIVE -> CANCELLED");
     }
 }

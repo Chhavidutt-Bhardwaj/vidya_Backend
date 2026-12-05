@@ -1,5 +1,6 @@
 package com.vidya.master.payment.gateway.cashfree;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vidya.master.payment.entity.PaymentMethod;
@@ -19,6 +20,7 @@ import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.util.Base64;
@@ -112,7 +114,7 @@ public class CashfreePaymentGateway implements PaymentGatewayProvider {
                 return WebhookProcessingResult.builder().handled(false).failureReason("Invalid Cashfree webhook signature").build();
             }
 
-            JsonNode root = objectMapper.readTree(payload);
+            JsonNode root = objectMapper.reader().with(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).readTree(payload);
             String type = root.path("type").asText();
             JsonNode data = root.path("data");
             JsonNode order = data.path("order");
@@ -120,17 +122,29 @@ public class CashfreePaymentGateway implements PaymentGatewayProvider {
 
             String orderId = order.path("order_id").asText(null);
             String paymentId = payment.path("cf_payment_id").asText(null);
-            String paymentStatus = payment.path("payment_status").asText("SUCCESS");
+            // No status means no settlement: a missing payment_status is never read as SUCCESS.
+            String paymentStatus = payment.path("payment_status").asText("");
+            // Cashfree reports amounts in major units; prefer the payment's own amount, else the order's.
+            BigDecimal amount = decimalOrNull(payment.path("payment_amount"));
+            String currency = textOrNull(payment.path("payment_currency"));
+            if (amount == null) {
+                amount = decimalOrNull(order.path("order_amount"));
+            }
+            if (currency == null) {
+                currency = textOrNull(order.path("order_currency"));
+            }
 
-            PaymentStatus status = "SUCCESS".equalsIgnoreCase(paymentStatus) ? PaymentStatus.SUCCESS :
-                                   "FAILED".equalsIgnoreCase(paymentStatus) ? PaymentStatus.FAILED : PaymentStatus.PENDING;
+            PaymentStatus status = statusOf(paymentStatus);
 
             return WebhookProcessingResult.builder()
                     .handled(true)
                     .providerOrderId(orderId)
                     .providerTransactionId(paymentId)
                     .status(status)
+                    .providerEvent(type.isBlank() ? "payment_status=" + paymentStatus : type)
                     .paymentMethod(PaymentMethod.UPI)
+                    .amount(amount)
+                    .currency(currency)
                     .rawPayload(objectMapper.convertValue(root, Map.class))
                     .build();
         } catch (Exception e) {
@@ -140,6 +154,35 @@ public class CashfreePaymentGateway implements PaymentGatewayProvider {
                     .failureReason("Webhook parsing failed: " + e.getMessage())
                     .build();
         }
+    }
+
+    /**
+     * Payment status a Cashfree {@code payment_status} reports: SUCCESS, FAILED and PENDING map to themselves. Anything
+     * else (missing, USER_DROPPED, CANCELLED, VOID, FLAGGED, NOT_ATTEMPTED, unknown values) reports no payment status and
+     * returns null, so it can never move a payment.
+     */
+    public static PaymentStatus statusOf(String paymentStatus) {
+        if ("SUCCESS".equalsIgnoreCase(paymentStatus)) {
+            return PaymentStatus.SUCCESS;
+        }
+        if ("FAILED".equalsIgnoreCase(paymentStatus)) {
+            return PaymentStatus.FAILED;
+        }
+        if ("PENDING".equalsIgnoreCase(paymentStatus)) {
+            return PaymentStatus.PENDING;
+        }
+        return null;
+    }
+
+    private static BigDecimal decimalOrNull(JsonNode node) {
+        if (node == null || !node.isNumber()) {
+            return null;
+        }
+        return node.decimalValue();
+    }
+
+    private static String textOrNull(JsonNode node) {
+        return node == null || node.isMissingNode() || node.isNull() || node.asText().isBlank() ? null : node.asText();
     }
 
     private boolean verifyCashfreeSignature(String data, String expectedSignature, String secret) {

@@ -1,0 +1,18 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Section navigation of Roles & access (all sections need ACCESS_CONTROL_READ, like the module itself). -->
+<nav th:fragment="tabs(current)" class="vd-tabs" aria-label="Roles and access sections">
+    <a class="vd-tab" th:classappend="${current == 'overview'} ? 'active'" th:aria-current="${current == 'overview'} ? 'page' : null"
+       th:href="@{/app/access}" data-tab="overview">Overview</a>
+    <a class="vd-tab" th:classappend="${current == 'roles'} ? 'active'" th:aria-current="${current == 'roles'} ? 'page' : null"
+       th:href="@{/app/access/roles}" data-tab="roles">Roles</a>
+    <a class="vd-tab" th:classappend="${current == 'permissions'} ? 'active'" th:aria-current="${current == 'permissions'} ? 'page' : null"
+       th:href="@{/app/access/permissions}" data-tab="permissions">Permissions</a>
+    <a class="vd-tab" th:classappend="${current == 'users'} ? 'active'" th:aria-current="${current == 'users'} ? 'page' : null"
+       th:href="@{/app/access/users}" data-tab="users">Role assignments</a>
+    <a class="vd-tab" th:classappend="${current == 'overrides'} ? 'active'" th:aria-current="${current == 'overrides'} ? 'page' : null"
+       th:href="@{/app/access/overrides}" data-tab="overrides">Overrides</a>
+</nav>
+</body>
+</html>

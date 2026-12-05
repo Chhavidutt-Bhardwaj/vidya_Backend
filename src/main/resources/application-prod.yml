@@ -48,21 +48,22 @@ vidya:
       password: vidya@123
     # Tenant database location — server configuration only; never accepted from API clients (I0).
     tenant-db:
-      host: ${TENANT_DB_HOST}
-      port: ${TENANT_DB_PORT:5432}
+      host: localhost
+      port: 5432
+
 
   redis:
-    host: ${REDIS_HOST}
-    port: ${REDIS_PORT:6379}
-    password: ${REDIS_PASSWORD}
+    host: localhost
+    port: 6379
+    password:
     ttl:
       tenant-registry-seconds: ${REDIS_TENANT_TTL:600}
 
   security:
     jwt:
-      secret: VmlkeWFPU1N5c3RlbQ== #VidyaOSSystem
-      expiry-seconds: ${JWT_EXPIRY_SECONDS:1800}           # 30 minutes
-      refresh-expiry-seconds: ${JWT_REFRESH_EXPIRY_SECONDS:604800} # 7 days
+      secret: "K9vR2mX7pL4qT8wN3zF6aB1cD5eG0hJ9kM2nP7sU4vY8xA3rQ6tW1bE5fH0iL9oC"
+      expiry-seconds: 1800
+      refresh-expiry-seconds: 604800
     cors:
       allowed-origins: "*"
 
@@ -84,13 +85,13 @@ logging:
   # Log file on disk (in addition to the console/journald). LOG_PATH is set in /etc/vidya/vidya.env
   # by process.sh setup (default: <project dir>/logs).
   file:
-    name: ${LOG_PATH:/opt/vidya/logs}/vidya.log
+    name: logs/vidya.log
   pattern:
     file: "%d{yyyy-MM-dd HH:mm:ss.SSS} [%thread] [%X{correlationId}] [%X{tenantId}] %-5level %logger{36} - %msg%n"
   logback:
     rollingpolicy:
       # Rolls daily and whenever the file reaches max-file-size; old files are gzipped.
-      file-name-pattern: ${LOG_PATH:/opt/vidya/logs}/archive/vidya-%d{yyyy-MM-dd}.%i.log.gz
+      file-name-pattern: logs/archive/vidya-%d{yyyy-MM-dd}.%i.log.gz
       max-file-size: ${LOG_MAX_FILE_SIZE:50MB}
       max-history: ${LOG_MAX_HISTORY_DAYS:30}
       total-size-cap: ${LOG_TOTAL_SIZE_CAP:2GB}

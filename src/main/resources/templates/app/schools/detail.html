@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  School detail (/app/schools/{code}?tab=...). Data from com.vidya.web.app.school.SchoolWebController#detail.
+  ${can} only decides which buttons are shown; every action is authorized again on the server.
+  Destructive actions open a Bootstrap confirmation dialog (data-bs-* attributes, no inline script).
+  Stored URLs are linked only when ${vh.link(url)} accepts them (http/https), otherwise shown as text.
+-->
+<main class="vd-content vd-school" th:with="s=${school}">
+
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <!-- ============================ Summary bar ============================ -->
+    <section class="vd-card vd-card-pad vd-school-head">
+        <div class="vd-school-head-main">
+            <span class="vd-entity-mark vd-entity-mark-lg" aria-hidden="true" th:text="${vh.initials(s.schoolName)}">BI</span>
+            <span class="vd-code vd-code-copy">
+                <span th:text="${s.schoolCode}">SCH</span>
+                <button type="button" class="vd-copy-btn" th:data-vd-copy="${s.schoolCode}" aria-label="Copy school code"
+                        title="Copy school code"><svg th:replace="~{fragments/icons :: icon('copy')}"></svg></button>
+            </span>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(s.status)}" th:text="${vh.label(s.status)}"
+                  data-field="status">Active</span>
+            <span class="vd-cell-sub" th:text="${(s.board != null ? s.board.name() : 'No board') + ' · ' + vh.label(s.schoolType)}">CBSE · Secondary</span>
+            <span class="vd-cell-sub" th:text="'Registered ' + ${vh.date(s.createdAt)}">Registered</span>
+        </div>
+        <div class="vd-school-actions">
+            <a th:if="${can.edit}" class="btn btn-outline-secondary btn-sm"
+               th:href="@{/app/schools/{c}/edit(c=${s.schoolCode})}" data-action="edit-school">Edit details</a>
+            <button type="button" class="btn btn-sm" th:each="t : ${statusTargets}"
+                    th:classappend="${t.name() == 'ACTIVE'} ? 'btn-primary' : 'btn-outline-danger'"
+                    data-bs-toggle="modal" th:attr="data-bs-target='#vd-status-' + ${t.name()}"
+                    th:data-action="'status-' + ${t.name()}" th:text="${vh.statusAction(t)}">Suspend</button>
+        </div>
+    </section>
+
+    <!-- Status confirmation dialogs -->
+    <div class="modal fade" tabindex="-1" th:each="t : ${statusTargets}" th:id="'vd-status-' + ${t.name()}"
+         th:attr="aria-labelledby='vd-status-title-' + ${t.name()}" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/schools/{c}/status(c=${s.schoolCode})}">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" th:id="'vd-status-title-' + ${t.name()}" th:text="${vh.statusAction(t)} + '?'">Suspend?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p th:text="${vh.statusEffect(t)}">Effect.</p>
+                    <input type="hidden" name="status" th:value="${t.name()}">
+                    <label class="form-label" th:for="'vd-reason-' + ${t.name()}"
+                           th:text="${t.name() == 'SUSPENDED' or t.name() == 'DEACTIVATED'} ? 'Reason (required)' : 'Reason (optional)'">Reason</label>
+                    <textarea class="form-control" name="reason" rows="3" maxlength="500" th:id="'vd-reason-' + ${t.name()}"
+                              th:required="${t.name() == 'SUSPENDED' or t.name() == 'DEACTIVATED'}"></textarea>
+                    <div class="form-text">Recorded in the audit log.</div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn" th:classappend="${t.name() == 'ACTIVE'} ? 'btn-primary' : 'btn-danger'"
+                            th:text="${vh.statusAction(t)}" data-loading-text="Applying">Confirm</button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- ============================ Tabs ============================ -->
+    <nav class="vd-tabs" aria-label="School sections">
+        <a th:each="t : ${tabs}" class="vd-tab" th:classappend="${t.key == tab} ? 'active'"
+           th:aria-current="${t.key == tab} ? 'page' : null" th:data-tab="${t.key}"
+           th:href="@{${t.href}}" th:text="${t.label}">Overview</a>
+    </nav>
+
+    <!-- ============================ Overview ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'overview'}" data-panel="overview" aria-label="Overview">
+        <div class="row g-4">
+            <div class="col-12 col-lg-7">
+                <h2 class="vd-card-title mb-3">School details</h2>
+                <dl class="vd-dl">
+                    <div><dt>School name</dt><dd th:text="${s.schoolName}">Name</dd></div>
+                    <div><dt>Legal name</dt><dd th:text="${s.legalName ?: '—'}">Legal</dd></div>
+                    <div><dt>School code</dt><dd><code th:text="${s.schoolCode}">SCH</code></dd></div>
+                    <div><dt>Registration number</dt><dd th:text="${s.registrationNumber ?: '—'}">Reg</dd></div>
+                    <div><dt>Board</dt><dd th:text="${s.board != null ? s.board.name() : '—'}">CBSE</dd></div>
+                    <div><dt>School type</dt><dd th:text="${vh.label(s.schoolType)}">Type</dd></div>
+                    <div><dt>Email</dt><dd th:text="${s.email}">Email</dd></div>
+                    <div><dt>Phone</dt><dd th:text="${s.phone ?: '—'}">Phone</dd></div>
+                    <div><dt>Website</dt>
+                        <dd>
+                            <a th:if="${vh.link(s.website) != null}" th:href="${vh.link(s.website)}" th:text="${s.website}"
+                               target="_blank" rel="noopener noreferrer nofollow">site</a>
+                            <span th:if="${vh.link(s.website) == null}" th:text="${s.website ?: '—'}">—</span>
+                        </dd></div>
+                    <div><dt>Branches</dt><dd th:text="${s.branchCount}">1</dd></div>
+                    <div><dt>Main branch</dt><dd th:text="${s.mainBranch != null ? s.mainBranch.branchName : '—'}">Main</dd></div>
+                    <div><dt>Last updated</dt><dd th:text="${vh.dateTime(s.updatedAt)}">Updated</dd></div>
+                </dl>
+            </div>
+            <div class="col-12 col-lg-5">
+                <h2 class="vd-card-title mb-3">Tenant</h2>
+                <dl class="vd-dl" th:if="${tenant != null}" data-field="tenant">
+                    <div><dt>Tenant code</dt><dd><code th:text="${tenant.tenantCode}">T</code></dd></div>
+                    <div><dt>Tenant status</dt><dd><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(tenant.status)}"
+                                                        th:text="${vh.label(tenant.status)}" data-field="tenant-status">Active</span></dd></div>
+                    <div><dt>Provisioned</dt><dd th:text="${vh.dateTime(tenant.provisionedAt)}">—</dd></div>
+                    <div th:if="${tenant.suspendedAt != null}"><dt>Suspended</dt><dd th:text="${vh.dateTime(tenant.suspendedAt)}">—</dd></div>
+                </dl>
+                <p class="text-muted" th:if="${tenant == null}">No tenant has been created for this school yet. It is created during onboarding.</p>
+
+                <th:block th:if="${can.subscription}">
+                    <h2 class="vd-card-title mb-3 mt-4">Subscription</h2>
+                    <dl class="vd-dl" th:if="${currentSubscription != null}" th:with="cs=${currentSubscription}">
+                        <div><dt>Plan</dt><dd th:text="${cs.planCode}">Plan</dd></div>
+                        <div><dt>Status</dt><dd><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(cs.status)}"
+                                                      th:text="${vh.label(cs.status)}">Active</span></dd></div>
+                        <div><dt>Period</dt><dd th:text="${vh.date(cs.startDate)} + ' – ' + ${vh.date(cs.endDate)}">dates</dd></div>
+                    </dl>
+                    <p class="text-muted" th:if="${currentSubscription == null}">This school has no subscription.</p>
+                </th:block>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================ Branches ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'branches'}" data-panel="branches" aria-labelledby="vd-branches">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-branches">Branches</h2>
+            <a th:if="${can.edit}" class="btn btn-primary btn-sm" th:href="@{/app/schools/{c}/branches/new(c=${s.schoolCode})}"
+               data-action="add-branch">Add branch</a>
+        </div>
+        <th:block th:if="${profile.branches.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('This school has no branches yet.')}"></div>
+        </th:block>
+        <div class="table-responsive" th:unless="${profile.branches.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <thead><tr><th scope="col">Branch</th><th scope="col">Code</th><th scope="col">Location</th>
+                    <th scope="col">Contact</th><th scope="col">Status</th><th scope="col" th:if="${can.edit}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="b : ${profile.branches}" th:data-branch="${b.branchCode}">
+                    <td><span class="vd-cell-title" th:text="${b.branchName}">Branch</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${b.isMainBranch}">Main</span></td>
+                    <td><code th:text="${b.branchCode}">BR</code></td>
+                    <td class="vd-cell-sub" th:text="${vh.join(b.city, b.state)}">City</td>
+                    <td><div class="vd-cell-sub" th:text="${b.contactEmail ?: '—'}">mail</div>
+                        <div class="vd-cell-sub" th:if="${b.contactPhone != null}" th:text="${b.contactPhone}">phone</div></td>
+                    <td><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(b.status)}" th:text="${vh.label(b.status)}">Active</span></td>
+                    <td class="text-end text-nowrap" th:if="${can.edit}">
+                        <a class="btn btn-link btn-sm" th:href="@{/app/schools/{c}/branches/{b}/edit(c=${s.schoolCode},b=${b.branchCode})}">Edit</a>
+                        <form th:if="${b.status.name() == 'INACTIVE'}" class="d-inline" method="post"
+                              th:action="@{/app/schools/{c}/branches/{b}/status(c=${s.schoolCode},b=${b.branchCode})}">
+                            <input type="hidden" name="status" value="ACTIVE">
+                            <button type="submit" class="btn btn-link btn-sm" data-loading-text="Activating">Activate</button>
+                        </form>
+                        <button th:if="${b.status.name() == 'ACTIVE' and !b.isMainBranch}" type="button"
+                                class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                th:attr="data-bs-target='#vd-branch-off-' + ${b.branchCode}">Deactivate</button>
+                        <div th:if="${b.status.name() == 'ACTIVE' and !b.isMainBranch}" class="modal fade text-start" tabindex="-1"
+                             th:id="'vd-branch-off-' + ${b.branchCode}" aria-hidden="true">
+                            <div class="modal-dialog modal-dialog-centered">
+                                <form class="modal-content" method="post"
+                                      th:action="@{/app/schools/{c}/branches/{b}/status(c=${s.schoolCode},b=${b.branchCode})}">
+                                    <div class="modal-header"><h2 class="modal-title fs-5">Deactivate branch?</h2>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                    <div class="modal-body text-wrap"><p class="mb-0" th:text="${b.branchName} + ' will be marked inactive. You can activate it again later.'">Text</p></div>
+                                    <input type="hidden" name="status" value="INACTIVE">
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                        <button type="submit" class="btn btn-danger" data-loading-text="Deactivating">Deactivate</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Contacts ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'contacts'}" data-panel="contacts" aria-labelledby="vd-contacts">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-contacts">Contacts</h2>
+            <a th:if="${can.edit}" class="btn btn-primary btn-sm" th:href="@{/app/schools/{c}/contacts/new(c=${s.schoolCode})}"
+               data-action="add-contact">Add contact</a>
+        </div>
+        <th:block th:if="${profile.contacts.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('No contacts have been added for this school.')}"></div>
+        </th:block>
+        <div class="table-responsive" th:unless="${profile.contacts.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <thead><tr><th scope="col">Name</th><th scope="col">Type</th><th scope="col">Email / phone</th>
+                    <th scope="col">Branch</th><th scope="col" th:if="${can.edit}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="c : ${profile.contacts}" th:data-contact="${c.id}">
+                    <td><span class="vd-cell-title" th:text="${c.fullName}">Name</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${c.isPrimary}">Primary</span>
+                        <div class="vd-cell-sub" th:if="${c.designation != null}" th:text="${c.designation}">Designation</div></td>
+                    <td th:text="${vh.label(c.contactType)}">Principal</td>
+                    <td><div class="vd-cell-sub" th:text="${c.email}">mail</div><div class="vd-cell-sub" th:text="${c.phone}">phone</div></td>
+                    <td class="vd-cell-sub" th:text="${c.branchId != null ? branchCodes[c.branchId] : 'School-wide'}">Branch</td>
+                    <td class="text-end text-nowrap" th:if="${can.edit}">
+                        <a class="btn btn-link btn-sm" th:href="@{/app/schools/{s}/contacts/{id}/edit(s=${s.schoolCode},id=${c.id})}">Edit</a>
+                        <button type="button" class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                th:attr="data-bs-target='#vd-del-contact-' + ${c.id}">Delete</button>
+                        <div th:replace="~{app/schools/detail :: confirmDelete('vd-del-contact-' + ${c.id}, 'Delete contact?',
+                                ${c.fullName} + ' will be removed from this school.',
+                                @{/app/schools/{s}/contacts/{id}/delete(s=${s.schoolCode},id=${c.id})})}"></div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Addresses ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'addresses'}" data-panel="addresses" aria-labelledby="vd-addresses">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-addresses">Addresses</h2>
+            <a th:if="${can.edit}" class="btn btn-primary btn-sm" th:href="@{/app/schools/{c}/addresses/new(c=${s.schoolCode})}"
+               data-action="add-address">Add address</a>
+        </div>
+        <th:block th:if="${profile.addresses.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('No addresses have been added for this school.')}"></div>
+        </th:block>
+        <div class="table-responsive" th:unless="${profile.addresses.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <thead><tr><th scope="col">Type</th><th scope="col">Address</th><th scope="col">Branch</th>
+                    <th scope="col" th:if="${can.edit}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="a : ${profile.addresses}" th:data-address="${a.id}">
+                    <td><span th:text="${vh.label(a.addressType)}">Campus</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${a.isPrimary}">Primary</span></td>
+                    <td><div th:text="${a.addressLine1}">Line 1</div>
+                        <div class="vd-cell-sub" th:if="${a.addressLine2 != null}" th:text="${a.addressLine2}">Line 2</div>
+                        <div class="vd-cell-sub" th:text="${a.city + ', ' + a.state + ' ' + a.pincode + (a.country != null ? ', ' + a.country : '')}">City</div>
+                        <div class="vd-cell-sub" th:if="${a.landmark != null}" th:text="'Near ' + ${a.landmark}">Landmark</div></td>
+                    <td class="vd-cell-sub" th:text="${a.branchId != null ? branchCodes[a.branchId] : 'School-wide'}">Branch</td>
+                    <td class="text-end text-nowrap" th:if="${can.edit}">
+                        <a class="btn btn-link btn-sm" th:href="@{/app/schools/{s}/addresses/{id}/edit(s=${s.schoolCode},id=${a.id})}">Edit</a>
+                        <button type="button" class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                th:attr="data-bs-target='#vd-del-address-' + ${a.id}">Delete</button>
+                        <div th:replace="~{app/schools/detail :: confirmDelete('vd-del-address-' + ${a.id}, 'Delete address?',
+                                'This ' + ${vh.label(a.addressType).toLowerCase()} + ' address will be removed.',
+                                @{/app/schools/{s}/addresses/{id}/delete(s=${s.schoolCode},id=${a.id})})}"></div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Boards ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'boards'}" data-panel="boards" aria-labelledby="vd-boards">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-boards">Board affiliations</h2>
+            <a th:if="${can.edit}" class="btn btn-primary btn-sm" th:href="@{/app/schools/{c}/boards/new(c=${s.schoolCode})}"
+               data-action="add-board">Add board</a>
+        </div>
+        <th:block th:if="${profile.boards.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('No board affiliations have been added for this school.')}"></div>
+        </th:block>
+        <div class="table-responsive" th:unless="${profile.boards.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <thead><tr><th scope="col">Board</th><th scope="col">Affiliation no.</th><th scope="col">Level</th>
+                    <th scope="col">Valid</th><th scope="col">Status</th><th scope="col">Letter</th>
+                    <th scope="col" th:if="${can.edit}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="b : ${profile.boards}" th:data-board="${b.id}">
+                    <td><span class="vd-cell-title" th:text="${b.boardName ?: vh.label(b.boardType)}">Board</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${b.isPrimaryBoard}">Primary</span></td>
+                    <td th:text="${b.affiliationNumber}">No.</td>
+                    <td th:text="${vh.label(b.affiliationLevel)}">Level</td>
+                    <td class="vd-cell-sub" th:text="${vh.date(b.validFrom)} + ' – ' + ${vh.date(b.validTo)}">Dates</td>
+                    <td><span class="vd-pill" th:text="${vh.label(b.status)}">Active</span></td>
+                    <td>
+                        <a th:if="${vh.link(b.affiliationLetterUrl) != null}" th:href="${vh.link(b.affiliationLetterUrl)}"
+                           target="_blank" rel="noopener noreferrer nofollow">Open</a>
+                        <span th:if="${b.affiliationLetterUrl != null and vh.link(b.affiliationLetterUrl) == null}"
+                              class="text-muted" data-unsafe-link>Link not shown (not an http/https address)</span>
+                        <span th:if="${b.affiliationLetterUrl == null}" class="text-muted">—</span>
+                    </td>
+                    <td class="text-end text-nowrap" th:if="${can.edit}">
+                        <a class="btn btn-link btn-sm" th:href="@{/app/schools/{s}/boards/{id}/edit(s=${s.schoolCode},id=${b.id})}">Edit</a>
+                        <button type="button" class="btn btn-link btn-sm text-danger" data-bs-toggle="modal"
+                                th:attr="data-bs-target='#vd-del-board-' + ${b.id}">Delete</button>
+                        <div th:replace="~{app/schools/detail :: confirmDelete('vd-del-board-' + ${b.id}, 'Delete board affiliation?',
+                                'Affiliation ' + ${b.affiliationNumber} + ' will be removed from this school.',
+                                @{/app/schools/{s}/boards/{id}/delete(s=${s.schoolCode},id=${b.id})})}"></div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Documents ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'documents'}" data-panel="documents" aria-labelledby="vd-documents">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-documents">Documents</h2>
+            <span class="vd-card-meta">Documents are uploaded during onboarding.</span>
+        </div>
+        <th:block th:if="${profile.documents.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('No documents have been submitted for this school.')}"></div>
+        </th:block>
+        <div class="table-responsive" th:unless="${profile.documents.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <thead><tr><th scope="col">Document</th><th scope="col">Type</th><th scope="col">Issued / expires</th>
+                    <th scope="col">File</th><th scope="col">Verification</th>
+                    <th scope="col" th:if="${can.verify}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="d : ${profile.documents}" th:data-document="${d.id}">
+                    <td><span class="vd-cell-title" th:text="${d.documentName}">Doc</span>
+                        <div class="vd-cell-sub" th:if="${d.documentNumber != null}" th:text="'No. ' + ${d.documentNumber}">No.</div>
+                        <div class="vd-cell-sub" th:if="${d.issuedBy != null}" th:text="'Issued by ' + ${d.issuedBy}">By</div></td>
+                    <td th:text="${vh.label(d.documentType)}">Type</td>
+                    <td class="vd-cell-sub" th:text="${vh.date(d.issuedDate)} + ' / ' + ${vh.date(d.expiryDate)}">Dates</td>
+                    <td>
+                        <a th:if="${vh.link(d.fileUrl) != null}" th:href="${vh.link(d.fileUrl)}"
+                           target="_blank" rel="noopener noreferrer nofollow" data-doc-link>Open file</a>
+                        <span th:if="${vh.link(d.fileUrl) == null}" class="text-muted" data-unsafe-link>Link not shown (not an http/https address)</span>
+                    </td>
+                    <td><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(d.verificationStatus)}"
+                              th:text="${vh.label(d.verificationStatus)}">Pending</span>
+                        <div class="vd-cell-sub" th:if="${d.verifiedAt != null}" th:text="${vh.dateTime(d.verifiedAt)}">When</div>
+                        <div class="vd-cell-sub" th:if="${d.rejectionReason != null}" th:text="'Reason: ' + ${d.rejectionReason}">Reason</div></td>
+                    <td class="text-end text-nowrap" th:if="${can.verify}">
+                        <button th:if="${d.verificationStatus.name() != 'VERIFIED'}" type="button" class="btn btn-link btn-sm"
+                                data-bs-toggle="modal" th:attr="data-bs-target='#vd-verify-' + ${d.id}">Verify</button>
+                        <button th:if="${d.verificationStatus.name() != 'REJECTED'}" type="button" class="btn btn-link btn-sm text-danger"
+                                data-bs-toggle="modal" th:attr="data-bs-target='#vd-reject-' + ${d.id}">Reject</button>
+
+                        <div th:if="${d.verificationStatus.name() != 'VERIFIED'}" class="modal fade text-start" tabindex="-1"
+                             th:id="'vd-verify-' + ${d.id}" aria-hidden="true">
+                            <div class="modal-dialog modal-dialog-centered">
+                                <form class="modal-content" method="post"
+                                      th:action="@{/app/schools/{s}/documents/{id}/verify(s=${s.schoolCode},id=${d.id})}">
+                                    <div class="modal-header"><h2 class="modal-title fs-5">Verify document?</h2>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                    <div class="modal-body text-wrap"><p class="mb-0" th:text="${d.documentName} + ' will be marked verified by you.'">Text</p></div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                        <button type="submit" class="btn btn-primary" data-loading-text="Verifying">Verify</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                        <div th:if="${d.verificationStatus.name() != 'REJECTED'}" class="modal fade text-start" tabindex="-1"
+                             th:id="'vd-reject-' + ${d.id}" aria-hidden="true">
+                            <div class="modal-dialog modal-dialog-centered">
+                                <form class="modal-content" method="post"
+                                      th:action="@{/app/schools/{s}/documents/{id}/reject(s=${s.schoolCode},id=${d.id})}">
+                                    <div class="modal-header"><h2 class="modal-title fs-5">Reject document?</h2>
+                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                                    <div class="modal-body text-wrap">
+                                        <label class="form-label" th:for="'vd-reject-reason-' + ${d.id}">Reason (required)</label>
+                                        <textarea class="form-control" name="reason" rows="3" maxlength="1000" required
+                                                  th:id="'vd-reject-reason-' + ${d.id}"></textarea>
+                                    </div>
+                                    <div class="modal-footer">
+                                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                                        <button type="submit" class="btn btn-danger" data-loading-text="Rejecting">Reject</button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    </td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <!-- ============================ Relationships ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'relationships'}" data-panel="relationships"
+             aria-labelledby="vd-rel" th:with="r=${profile.relationship}">
+        <div class="vd-card-head"><h2 class="vd-card-title" id="vd-rel">Relationships</h2></div>
+        <th:block th:if="${r == null or (r.onboardingCommunityId == null and r.assignedCommunityId == null and r.hubId == null)}">
+            <div th:replace="~{fragments/states :: empty('This school has no partner community, relationship manager or hub assigned.')}"></div>
+        </th:block>
+        <div class="row g-4" th:if="${r != null and (r.onboardingCommunityId != null or r.assignedCommunityId != null or r.hubId != null)}">
+            <div class="col-12 col-md-4">
+                <h3 class="vd-subhead">Onboarding community</h3>
+                <dl class="vd-dl">
+                    <div><dt>Community</dt><dd th:text="${r.onboardingCommunityName ?: '—'}">—</dd></div>
+                    <div><dt>Code</dt><dd th:text="${r.onboardingCommunityCode ?: '—'}">—</dd></div>
+                    <div><dt>Onboarded</dt><dd th:text="${vh.date(r.onboardedAt)}">—</dd></div>
+                </dl>
+            </div>
+            <div class="col-12 col-md-4">
+                <h3 class="vd-subhead">Relationship manager</h3>
+                <dl class="vd-dl">
+                    <div><dt>Community</dt><dd th:text="${r.assignedCommunityName ?: '—'}">—</dd></div>
+                    <div><dt>Account executive</dt><dd th:text="${r.rmMemberName ?: '—'}">—</dd></div>
+                    <div><dt>Assignment</dt><dd th:text="${vh.label(r.rmAssignmentType)}">—</dd></div>
+                    <div><dt>Assigned</dt><dd th:text="${vh.date(r.rmAssignedAt)}">—</dd></div>
+                </dl>
+            </div>
+            <div class="col-12 col-md-4">
+                <h3 class="vd-subhead">Regional hub</h3>
+                <dl class="vd-dl">
+                    <div><dt>Hub</dt><dd th:text="${r.hubName ?: '—'}">—</dd></div>
+                    <div><dt>State</dt><dd th:text="${r.hubState ?: '—'}">—</dd></div>
+                    <div><dt>Hub manager</dt><dd th:text="${r.hubManagerName ?: '—'}">—</dd></div>
+                </dl>
+            </div>
+        </div>
+    </section>
+
+    <!-- ============================ Subscription ============================ -->
+    <section class="vd-card vd-card-pad vd-panel" th:if="${tab == 'subscription' and can.subscription}" data-panel="subscription"
+             aria-labelledby="vd-sub">
+        <div class="vd-card-head vd-card-head-row"><h2 class="vd-card-title" id="vd-sub">Subscription history</h2>
+            <a class="ms-auto btn btn-sm btn-outline-secondary" th:href="@{/app/subscriptions(q=${school.schoolCode})}" data-action="open-subscriptions">Open in School subscriptions</a></div>
+        <th:block th:if="${subscriptionHistory == null or subscriptionHistory.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('This school has no subscriptions.')}"></div>
+        </th:block>
+        <div class="table-responsive" th:if="${subscriptionHistory != null and !subscriptionHistory.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <thead><tr><th scope="col">Subscription</th><th scope="col">Plan</th><th scope="col">Period</th>
+                    <th scope="col">Billing</th><th scope="col" class="text-end">Amount</th><th scope="col">Status</th></tr></thead>
+                <tbody>
+                <tr th:each="h : ${subscriptionHistory}">
+                    <td><a th:href="@{/app/subscriptions/{id}(id=${h.id})}"><code th:text="${h.subscriptionCode}">SUB</code></a></td>
+                    <td th:text="${h.planCode} + (${h.planVersion != null} ? ' v' + ${h.planVersion} : '')">Plan</td>
+                    <td class="vd-cell-sub" th:text="${vh.date(h.startDate)} + ' – ' + ${vh.date(h.endDate)}">Dates</td>
+                    <td th:text="${vh.label(h.billingCycle)}">Annual</td>
+                    <td class="text-end" th:text="${vh.money(h.finalAmount, h.currency)}">INR 0.00</td>
+                    <td><span class="vd-pill" th:classappend="'vd-tone-' + ${vh.tone(h.status)}" th:text="${vh.label(h.status)}">Active</span></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+</main>
+
+<!-- Reusable delete confirmation dialog (POST + CSRF via th:action). -->
+<div th:fragment="confirmDelete(id, title, text, action)" class="modal fade text-start" tabindex="-1" th:id="${id}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" th:action="${action}">
+            <div class="modal-header"><h2 class="modal-title fs-5" th:text="${title}">Delete?</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+            <div class="modal-body text-wrap"><p class="mb-0" th:text="${text}">Text</p></div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                <button type="submit" class="btn btn-danger" data-loading-text="Deleting">Delete</button>
+            </div>
+        </form>
+    </div>
+</div>
+</body>
+</html>

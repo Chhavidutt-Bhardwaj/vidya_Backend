@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Plan form. ${mode}: "new" (version 1 of a new code, created as a draft), "edit" (an unused draft, ${p}) or
+  "custom" (a plan for one school, ${context}, published at once after a confirmation dialog). ${form}: the values
+  to show. Inactive catalogue features cannot be added; one already on a draft can stay. The server checks
+  everything again.
+-->
+<main class="vd-content vd-access vd-plans">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad" th:if="${mode == 'custom'}" aria-labelledby="vd-custom-school">
+        <div class="vd-card-head"><h2 class="vd-card-title" id="vd-custom-school">School</h2></div>
+        <form method="get" th:action="@{/app/plans/custom/new}" class="row g-2 align-items-end" role="search" aria-label="Find the school">
+            <div class="col-12 col-md-6">
+                <label class="form-label" for="vd-school">School code</label>
+                <input class="form-control" id="vd-school" name="school" maxlength="50" autocomplete="off" required
+                       th:value="${schoolQuery}" th:classappend="${schoolError != null} ? 'is-invalid'">
+                <div class="invalid-feedback d-block" th:if="${schoolError != null}" th:text="${schoolError}" data-field="school-error">Not found</div>
+                <div class="form-text">The code shown on the school's page, for example SCH-0001.</div>
+            </div>
+            <div class="col-12 col-md-auto"><button type="submit" class="btn btn-outline-primary" data-loading-text="Finding">Find school</button></div>
+        </form>
+        <div class="mt-3" th:if="${context != null}" data-field="school">
+            <div><span class="vd-cell-title" th:text="${context.school.name}">School</span>
+                <code class="ms-1" th:text="${context.school.code}">CODE</code></div>
+            <p class="vd-cell-sub mb-1 mt-2" th:if="${context.activeCustomPlans.isEmpty()}">This school has no active custom plan.</p>
+            <th:block th:unless="${context.activeCustomPlans.isEmpty()}">
+                <p class="vd-cell-sub mb-1 mt-2">Active custom plans of this school:</p>
+                <ul class="mb-0" data-field="active-custom-plans">
+                    <li th:each="o : ${context.activeCustomPlans}"><a th:href="@{/app/plans/{id}(id=${o.id})}" th:text="${o.name} + ' (v' + ${o.version} + ')'">Plan</a>
+                        <span class="vd-cell-sub" th:text="' · ' + ${vh.money(o.price, o.currency)} + ' ' + ${pv.per(o.cycle)} + ' · ' + ${o.subscriptions} + ' subscription(s)'">· price</span></li>
+                </ul>
+            </th:block>
+        </div>
+    </section>
+
+    <section class="vd-card vd-card-pad vd-form-card" aria-labelledby="vd-plan-form-title" th:if="${mode != 'custom' or context != null}">
+        <div class="vd-card-head"><h2 class="vd-card-title" id="vd-plan-form-title" th:text="${mode == 'edit'} ? 'Draft terms' : 'Plan terms'">Plan terms</h2></div>
+        <div class="vd-alert vd-alert-error" role="alert" th:if="${formError != null}" th:text="${formError}" data-field="form-error">Error</div>
+        <form id="vd-plan-form" method="post" novalidate data-vd-validate
+              th:action="${mode == 'edit'} ? @{/app/plans/{id}(id=${p.id})} : (${mode == 'custom'} ? @{/app/plans/custom} : @{/app/plans})">
+            <input type="hidden" name="version" th:if="${mode == 'edit'}" th:value="${p.versionLock}">
+            <th:block th:if="${mode == 'custom'}">
+                <input type="hidden" name="schoolId" th:value="${context.school.id}">
+                <input type="hidden" name="schoolCode" th:value="${context.school.code}">
+            </th:block>
+            <div class="row g-3">
+                <div class="col-12 col-md-6" th:if="${mode == 'new'}">
+                    <label class="form-label" for="vd-code">Plan code (required)</label>
+                    <input class="form-control" id="vd-code" name="code" maxlength="50" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]{0,49}"
+                           autocomplete="off" th:value="${form.code}">
+                    <div class="form-text">Capital letters, digits, hyphens or underscores, for example GROWTH_ANNUAL. Versions share the code; it cannot be changed.</div>
+                    <div class="invalid-feedback">Enter a code of up to 50 letters, digits, hyphens or underscores.</div>
+                </div>
+                <div class="col-12 col-md-6" th:if="${mode == 'edit'}">
+                    <span class="form-label d-block">Plan code</span>
+                    <code th:text="${p.code} + ' v' + ${p.version}">CODE v2</code>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-name">Name (required)</label>
+                    <input class="form-control" id="vd-name" name="name" maxlength="200" required autocomplete="off" th:value="${form.name}">
+                    <div class="invalid-feedback">Enter a name.</div>
+                </div>
+                <div class="col-12">
+                    <label class="form-label" for="vd-desc">Description</label>
+                    <textarea class="form-control" id="vd-desc" name="description" rows="3" maxlength="2000" th:text="${form.description}"></textarea>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="vd-price">Price (required)</label>
+                    <input class="form-control" id="vd-price" name="price" required inputmode="decimal" autocomplete="off"
+                           pattern="[0-9]{1,10}([.][0-9]{1,2})?" th:value="${form.price}">
+                    <div class="form-text">The price for one billing period.</div>
+                    <div class="invalid-feedback">Enter a price such as 4999 or 4999.50.</div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="vd-cycle">Billing period (required)</label>
+                    <select class="form-select" id="vd-cycle" name="cycle" required>
+                        <option value="">Choose a period</option>
+                        <option th:each="c : ${cycles}" th:value="${c.name()}" th:text="${pv.cycle(c)}" th:selected="${form.cycle == c.name()}">Monthly</option>
+                    </select>
+                    <div class="invalid-feedback">Choose the billing period.</div>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="vd-currency">Currency</label>
+                    <select class="form-select" id="vd-currency" name="currency">
+                        <option th:each="c : ${currencies}" th:value="${c}" th:text="${c}" th:selected="${form.currency == c}">INR</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-4">
+                    <label class="form-label" for="vd-trial">Trial days</label>
+                    <input class="form-control" type="number" id="vd-trial" name="trialDays" min="0" step="1" th:value="${form.trialDays}">
+                    <div class="invalid-feedback">Enter 0 or more days.</div>
+                </div>
+                <div class="col-12 col-md-4" th:if="${mode != 'custom'}">
+                    <label class="form-label" for="vd-tier">Tier</label>
+                    <select class="form-select" id="vd-tier" name="tier">
+                        <option th:each="t : ${tiers}" th:value="${t.name()}" th:text="${vh.label(t)}"
+                                th:selected="${form.tier == t.name() or (form.tier == null and t.name() == 'CUSTOM')}">Tier</option>
+                    </select>
+                </div>
+                <div class="col-12 col-md-4" th:if="${mode != 'custom'}">
+                    <label class="form-label" for="vd-from">Effective from</label>
+                    <input class="form-control" type="date" id="vd-from" name="effectiveFrom" th:value="${form.effectiveFrom}">
+                    <div class="form-text">Empty means today. A published version is offered from this date.</div>
+                </div>
+            </div>
+
+            <fieldset class="mt-4" data-section="entitlements">
+                <legend class="vd-card-title fs-6">Entitlements</legend>
+                <p class="vd-cell-sub">Tick the features this plan includes. A usage limit caps the feature (for example the number of students); leave it empty for unlimited.</p>
+                <div th:each="g : ${catalog}" class="vd-perm-group" th:data-module="${g.module}">
+                    <h3 class="vd-perm-group-title" th:text="${pv.module(g.module)}">Module</h3>
+                    <div th:each="f : ${g.features}" class="vd-feature-pick" th:classappend="${!f.active} ? 'is-inactive'" th:data-feature="${f.code}">
+                        <div class="form-check mb-0">
+                            <input class="form-check-input" type="checkbox" name="feature" th:value="${f.id}" th:id="'vd-f-' + ${f.id}"
+                                   th:checked="${form.has(f.id)}" th:disabled="${!f.active and !form.has(f.id)}">
+                            <label class="form-check-label" th:for="'vd-f-' + ${f.id}">
+                                <span th:text="${f.name}">Feature</span> <code class="ms-1" th:text="${f.code}">CODE</code>
+                                <span class="vd-pill vd-tone-neutral ms-1" th:if="${!f.active}" th:text="${form.has(f.id)} ? 'Inactive: can be kept, not added' : 'Inactive'">Inactive</span>
+                            </label>
+                        </div>
+                        <div>
+                            <label class="visually-hidden" th:for="'vd-l-' + ${f.id}" th:text="'Usage limit for ' + ${f.name}">Limit</label>
+                            <input class="form-control form-control-sm" type="number" min="1" step="1" th:id="'vd-l-' + ${f.id}"
+                                   th:name="'limit_' + ${f.id}" th:value="${form.limit(f.id)}" placeholder="Unlimited"
+                                   th:disabled="${!f.active and !form.has(f.id)}">
+                            <div class="invalid-feedback">1 or more, or empty.</div>
+                        </div>
+                    </div>
+                </div>
+            </fieldset>
+
+            <div class="vd-form-actions">
+                <a class="btn btn-outline-secondary" th:href="${mode == 'edit'} ? @{/app/plans/{id}(id=${p.id})} : @{/app/plans}">Cancel</a>
+                <button type="submit" class="btn btn-primary" th:if="${mode == 'new'}" data-loading-text="Creating">Create draft</button>
+                <button type="submit" class="btn btn-primary" th:if="${mode == 'edit'}" data-loading-text="Saving">Save draft</button>
+                <button type="button" class="btn btn-primary" th:if="${mode == 'custom'}" data-vd-confirm="#vd-custom-confirm" data-action="review-custom-plan">Create and publish</button>
+            </div>
+        </form>
+    </section>
+
+    <!-- Outside the card: an animated (transformed) ancestor would make the fixed-position dialog scroll with the card.
+         Its checkbox and submit button belong to #vd-plan-form through the form attribute. -->
+    <div class="modal fade" id="vd-custom-confirm" tabindex="-1" aria-labelledby="vd-custom-confirm-t" aria-hidden="true" th:if="${mode == 'custom' and context != null}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-custom-confirm-t">Publish this custom plan now?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p th:text="'The plan is created for ' + ${context.school.name} + ' and published immediately: the school can subscribe to it straight away, and its terms can no longer be edited.'">Text</p>
+                    <th:block th:unless="${context.activeCustomPlans.isEmpty()}">
+                        <p class="mb-1">The school's current active custom plans:</p>
+                        <ul class="mb-2">
+                            <li th:each="o : ${context.activeCustomPlans}" th:text="${o.name} + ' (v' + ${o.version} + ') · ' + ${o.subscriptions} + ' subscription(s)'">Plan</li>
+                        </ul>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" name="deprecateOlder" value="true" id="vd-dep-custom" form="vd-plan-form" th:checked="${form.deprecateOlder}">
+                            <label class="form-check-label" for="vd-dep-custom">Also deprecate these older custom plans</label>
+                        </div>
+                        <p class="vd-cell-sub mb-0 mt-1">Subscriptions on them stay exactly as they are.</p>
+                    </th:block>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" form="vd-plan-form" data-loading-text="Publishing">Create and publish</button></div>
+            </div>
+        </div>
+    </div>
+</main>
+</body>
+</html>

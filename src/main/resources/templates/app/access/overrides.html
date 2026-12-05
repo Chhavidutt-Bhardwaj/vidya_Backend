@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!-- Override list (/app/access/overrides): GRANT/DENY overrides of platform and community accounts; paged in the database. -->
+<main class="vd-content vd-access">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+    <nav th:replace="~{app/access/nav :: tabs('overrides')}"></nav>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-ov-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-ov-title">Permission overrides</h2>
+            <span class="vd-card-meta" th:if="${rows != null}" th:text="${rows.totalElements} + ' override(s)'">0</span>
+        </div>
+        <p class="vd-cell-sub">Overrides are added and removed on each account's page.</p>
+        <form class="vd-filters" method="get" th:action="@{/app/access/overrides}" role="search" aria-label="Search overrides" data-vd-autosubmit>
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100"
+                       placeholder="Permission code, account name, email or code" th:value="${query.q}" data-vd-focus autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-effect">Effect</label>
+                <select id="vd-effect" name="effect" class="form-select">
+                    <option value="">Grant or deny</option>
+                    <option th:each="e : ${effects}" th:value="${e.name()}" th:text="${av.effect(e)}" th:selected="${query.filter('effect') == e.name()}">Effect</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'" th:selected="${query.size() == n}">20</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort()}" th:unless="${query.sortDefault()}">
+            <input type="hidden" name="dir" th:value="${query.dir()}" th:unless="${query.sortDefault()}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary" data-loading-text="Searching">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/access/overrides}" th:if="${query.filtered()}" data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty('No overrides match these filters.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="visually-hidden">Overrides</caption>
+                    <thead><tr>
+                        <th scope="col">Account</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('permission')}"><a class="vd-sort" th:href="@{${query.sortUrl('permission')}}" th:classappend="${query.sort() == 'permission'} ? 'is-sorted'">Permission</a></th>
+                        <th scope="col">Effect</th>
+                        <th scope="col">Reason</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('created')}"><a class="vd-sort" th:href="@{${query.sortUrl('created')}}" th:classappend="${query.sort() == 'created'} ? 'is-sorted'">Set</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('expires')}"><a class="vd-sort" th:href="@{${query.sortUrl('expires')}}" th:classappend="${query.sort() == 'expires'} ? 'is-sorted'">Expires</a></th>
+                        <th scope="col">Status</th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="o : ${rows.content}" th:data-override="${o.permissionCode}">
+                        <td><a class="vd-cell-title" th:if="${o.userCode != null}" th:href="@{/app/access/users/{c}(c=${o.userCode})}" th:text="${o.userName}">Name</a>
+                            <div class="vd-cell-sub" th:text="${o.userCode}">code</div></td>
+                        <td><code th:text="${o.permissionCode}">CODE</code><div class="vd-cell-sub" th:text="${o.permissionName}">Name</div></td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${av.effectTone(o.effect)}" th:text="${av.effect(o.effect)}">Grant</span></td>
+                        <td class="vd-cell-sub" th:text="${o.reason ?: '—'}">Reason</td>
+                        <td class="vd-cell-sub"><span th:text="${vh.dateTime(o.createdAt)}">When</span>
+                            <div th:if="${o.createdByName != null}" th:text="'by ' + ${o.createdByName}">by</div></td>
+                        <td class="vd-cell-sub" th:text="${o.validUntil == null} ? 'No end date' : ${vh.dateTime(o.validUntil)}">—</td>
+                        <td><span class="vd-pill" th:classappend="${o.effective} ? 'vd-tone-success' : 'vd-tone-neutral'" th:text="${o.effective} ? 'In effect' : 'Expired'">In effect</span></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+    </section>
+</main>
+</body>
+</html>

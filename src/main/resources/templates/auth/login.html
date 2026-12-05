@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" type="image/svg+xml" th:href="@{/assets/img/favicon.svg}">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Sign in | Vidya</title>
+    <link rel="stylesheet" th:href="@{/vendor/bootstrap-5.3.8/css/bootstrap.min.css}">
+    <link rel="stylesheet" th:href="@{/assets/css/vidya-app.css}">
+</head>
+<body>
+<main class="vd-auth-page">
+    <div class="vd-auth-box">
+        <div class="vd-card vd-auth-card">
+
+            <span class="vd-brand">
+                <span class="vd-brand-mark" aria-hidden="true">V</span>
+                <span>Vidya</span>
+            </span>
+
+            <h1 class="vd-auth-title">Sign in</h1>
+            <p class="vd-auth-subtitle">Welcome back. Sign in to your school account.</p>
+
+            <div th:if="${errorMessage}" class="vd-alert vd-alert-error" role="alert" th:text="${errorMessage}">Error</div>
+            <div th:if="${warningMessage}" class="vd-alert vd-alert-warning" role="status" th:text="${warningMessage}">Warning</div>
+            <div th:if="${successMessage}" class="vd-alert vd-alert-success" role="status" th:text="${successMessage}">Success</div>
+
+            <!-- th:action makes Spring Security add the hidden CSRF field automatically -->
+            <form id="loginForm" th:action="@{/login}" th:object="${loginForm}" method="post" novalidate>
+
+                <div class="mb-3">
+                    <label for="email" class="form-label">Email address</label>
+                    <input type="email" id="email" class="form-control"
+                           th:field="*{email}"
+                           th:classappend="${#fields.hasErrors('email')} ? 'is-invalid'"
+                           th:attr="aria-describedby=${#fields.hasErrors('email')} ? 'emailError'"
+                           autocomplete="username" maxlength="255" required autofocus
+                           placeholder="you@school.edu">
+                    <div id="emailError" class="invalid-feedback"
+                         th:if="${#fields.hasErrors('email')}" th:errors="*{email}">Email error</div>
+                    <div class="invalid-feedback" data-client-error>Please enter a valid email address.</div>
+                </div>
+
+                <div class="mb-4">
+                    <label for="password" class="form-label">Password</label>
+                    <div class="input-group has-validation">
+                        <input type="password" id="password" class="form-control"
+                               th:field="*{password}"
+                               th:classappend="${#fields.hasErrors('password')} ? 'is-invalid'"
+                               th:attr="aria-describedby=${#fields.hasErrors('password')} ? 'passwordError'"
+                               autocomplete="current-password" maxlength="128" required>
+                        <button type="button" class="btn btn-outline-secondary vd-password-toggle"
+                                id="passwordToggle" aria-controls="password" aria-label="Show password">Show</button>
+                        <div id="passwordError" class="invalid-feedback"
+                             th:if="${#fields.hasErrors('password')}" th:errors="*{password}">Password error</div>
+                        <div class="invalid-feedback" data-client-error>Please enter your password.</div>
+                    </div>
+                </div>
+
+                <button type="submit" class="btn btn-primary w-100 vd-auth-submit" id="loginSubmit">Sign in</button>
+            </form>
+        </div>
+
+        <p class="vd-auth-footer">&copy; Vidya School Management</p>
+    </div>
+</main>
+
+<script th:src="@{/assets/js/login.js}" defer></script>
+</body>
+</html>

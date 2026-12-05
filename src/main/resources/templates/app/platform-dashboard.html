@@ -1,0 +1,266 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Platform Super Admin dashboard (/app for platform accounts with DASHBOARD_READ).
+  Data: ${dashboard} (com.vidya.master.analytics.dto.PlatformDashboard). A section that is null is not
+  permitted for this user and is not rendered. Server-rendered only: no scripts, no inline styles.
+-->
+<main class="vd-content vd-dash" th:with="d=${dashboard}">
+
+    <p class="vd-dash-summary" th:text="${d.summary}">Platform summary.</p>
+
+    <!-- ============================ KPI cards ============================ -->
+    <section class="vd-kpi-grid" aria-label="Key figures" th:unless="${d.kpis.isEmpty()}">
+        <div class="vd-card vd-kpi" th:each="k : ${d.kpis}"
+             th:classappend="'vd-tone-' + ${k.tone}" th:data-kpi="${k.key}">
+            <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon(${k.icon})}"></svg></span>
+            <div class="vd-kpi-body">
+                <div class="vd-kpi-label" th:text="${k.label}">Metric</div>
+                <div class="vd-kpi-value" th:text="${#numbers.formatInteger(k.value, 1, 'COMMA')}">0</div>
+                <div class="vd-kpi-hint" th:text="${k.hint}">Hint</div>
+            </div>
+        </div>
+    </section>
+
+    <div class="row g-4">
+
+        <!-- ============================ Schools ============================ -->
+        <div class="col-12 col-xxl-8" th:if="${d.schools != null}">
+            <section class="vd-card vd-card-pad h-100" data-section="schools" aria-labelledby="vd-sec-schools">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-sec-schools">Recently registered schools</h2>
+                    <span class="vd-card-meta" th:if="${!d.schools.failed}"
+                          th:text="${d.schools.data.total} + ' registered in total'">0 registered</span>
+                </div>
+                <th:block th:if="${d.schools.failed}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+                <th:block th:unless="${d.schools.failed}" th:with="s=${d.schools.data}">
+                    <th:block th:if="${s.recent.isEmpty()}">
+                        <div th:replace="~{fragments/states :: empty('No schools have been registered yet.')}"></div>
+                    </th:block>
+                    <div class="table-responsive" th:unless="${s.recent.isEmpty()}">
+                        <table class="table vd-table align-middle mb-0">
+                            <thead>
+                            <tr>
+                                <th scope="col">School</th>
+                                <th scope="col" class="d-none d-md-table-cell">Registered</th>
+                                <th scope="col">Status</th>
+                                <th scope="col" class="d-none d-sm-table-cell" th:if="${s.showSubscription}">Subscription</th>
+                            </tr>
+                            </thead>
+                            <tbody>
+                            <tr th:each="r : ${s.recent}">
+                                <td>
+                                    <div class="vd-cell-title" th:text="${r.name}">School</div>
+                                    <div class="vd-cell-sub" th:text="${r.code}">CODE</div>
+                                </td>
+                                <td class="d-none d-md-table-cell vd-cell-sub" th:text="${r.registeredOn}">1 Jan 2026</td>
+                                <td><span class="vd-pill" th:classappend="'vd-tone-' + ${r.statusTone}" th:text="${r.status}">Active</span></td>
+                                <td class="d-none d-sm-table-cell" th:if="${s.showSubscription}">
+                                    <span class="vd-pill" th:classappend="'vd-tone-' + ${r.subscriptionTone}"
+                                          th:text="${r.subscription}">Active</span>
+                                    <div class="vd-cell-sub" th:if="${r.planName != null}" th:text="${r.planName}">Plan</div>
+                                </td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </th:block>
+            </section>
+        </div>
+
+        <!-- ============================ Onboarding ============================ -->
+        <div class="col-12 col-lg-6 col-xxl-4" th:if="${d.onboarding != null}">
+            <section class="vd-card vd-card-pad h-100" data-section="onboarding" aria-labelledby="vd-sec-onboarding">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-sec-onboarding">Onboarding</h2>
+                    <span class="vd-card-meta" th:if="${!d.onboarding.failed}"
+                          th:text="${d.onboarding.data.total} + ' applications'">0 applications</span>
+                </div>
+                <th:block th:if="${d.onboarding.failed}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+                <th:block th:unless="${d.onboarding.failed}" th:with="o=${d.onboarding.data}">
+                    <th:block th:if="${o.total == 0}">
+                        <div th:replace="~{fragments/states :: empty('No onboarding applications yet.')}"></div>
+                    </th:block>
+                    <th:block th:unless="${o.total == 0}">
+                        <ul class="vd-stage-list">
+                            <li th:each="st : ${o.stages}" th:data-stage="${st.key}">
+                                <span class="vd-dot" th:classappend="'vd-tone-' + ${st.tone}" aria-hidden="true"></span>
+                                <span class="vd-stage-label" th:text="${st.label}">Stage</span>
+                                <span class="vd-stage-count" th:text="${st.count}">0</span>
+                            </li>
+                        </ul>
+                        <details class="vd-details">
+                            <summary>All workflow states</summary>
+                            <ul class="vd-stage-list vd-stage-list-sm">
+                                <li th:each="st : ${o.states}" th:data-state="${st.key}">
+                                    <span class="vd-stage-label" th:text="${st.label}">State</span>
+                                    <span class="vd-stage-count" th:text="${st.count}">0</span>
+                                </li>
+                            </ul>
+                        </details>
+                    </th:block>
+                </th:block>
+            </section>
+        </div>
+
+        <!-- ============================ Subscriptions ============================ -->
+        <div class="col-12 col-lg-6" th:if="${d.subscriptions != null}">
+            <section class="vd-card vd-card-pad h-100" data-section="subscriptions" aria-labelledby="vd-sec-subs">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-sec-subs">Subscriptions</h2>
+                    <span class="vd-card-meta" th:if="${!d.subscriptions.failed}"
+                          th:text="${d.subscriptions.data.total} + ' in total'">0 in total</span>
+                </div>
+                <th:block th:if="${d.subscriptions.failed}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+                <th:block th:unless="${d.subscriptions.failed}" th:with="s=${d.subscriptions.data}">
+                    <div class="vd-mini-grid">
+                        <div class="vd-mini" data-metric="active"><span class="vd-mini-label">Active</span><span class="vd-mini-value" th:text="${s.active}">0</span></div>
+                        <div class="vd-mini" data-metric="trial"><span class="vd-mini-label">On trial</span><span class="vd-mini-value" th:text="${s.trial}">0</span></div>
+                        <div class="vd-mini" data-metric="expiring" th:classappend="${s.expiringSoon > 0} ? 'vd-tone-warning'">
+                            <span class="vd-mini-label" th:text="'Ending in ' + ${s.expiringWithinDays} + ' days'">Ending soon</span>
+                            <span class="vd-mini-value" th:text="${s.expiringSoon}">0</span></div>
+                        <div class="vd-mini" data-metric="expired" th:classappend="${s.expired > 0} ? 'vd-tone-danger'">
+                            <span class="vd-mini-label">Expired</span><span class="vd-mini-value" th:text="${s.expired}">0</span></div>
+                        <div class="vd-mini" data-metric="awaiting-payment"><span class="vd-mini-label">Awaiting payment</span><span class="vd-mini-value" th:text="${s.awaitingPayment}">0</span></div>
+                        <div class="vd-mini" data-metric="suspended"><span class="vd-mini-label">Suspended or cancelled</span><span class="vd-mini-value" th:text="${s.suspendedOrCancelled}">0</span></div>
+                    </div>
+
+                    <h3 class="vd-subhead">Subscriptions by plan</h3>
+                    <th:block th:if="${s.distribution.isEmpty()}">
+                        <div th:replace="~{fragments/states :: empty('No active or trial subscriptions yet.')}"></div>
+                    </th:block>
+                    <ul class="vd-bar-list" th:unless="${s.distribution.isEmpty()}">
+                        <li th:each="p : ${s.distribution}">
+                            <div class="vd-bar-row">
+                                <span th:text="${p.name}">Plan</span>
+                                <span class="vd-cell-sub" th:text="${p.count} + ' · ' + ${p.percent} + '%'">0</span>
+                            </div>
+                            <svg class="vd-bar" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true">
+                                <rect class="vd-bar-track" x="0" y="0" width="100" height="6"></rect>
+                                <rect class="vd-bar-fill" x="0" y="0" height="6" th:attr="width=${p.percent}"></rect>
+                            </svg>
+                        </li>
+                    </ul>
+
+                    <h3 class="vd-subhead">Plans on offer</h3>
+                    <th:block th:if="${s.plans.isEmpty()}">
+                        <div th:replace="~{fragments/states :: empty('No plans are active.')}"></div>
+                    </th:block>
+                    <ul class="vd-plan-list" th:unless="${s.plans.isEmpty()}">
+                        <li th:each="p : ${s.plans}">
+                            <span class="vd-cell-title" th:text="${p.name}">Plan</span>
+                            <span class="vd-pill vd-tone-neutral" th:if="${p.tier != null}" th:text="${p.tier}">Tier</span>
+                            <span class="vd-plan-price" th:text="${p.price}">₹0</span>
+                        </li>
+                    </ul>
+                </th:block>
+            </section>
+        </div>
+
+        <!-- ============================ Revenue ============================ -->
+        <div class="col-12 col-lg-6" th:if="${d.revenue != null}">
+            <section class="vd-card vd-card-pad h-100" data-section="revenue" aria-labelledby="vd-sec-revenue">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-sec-revenue">Payments</h2>
+                    <span class="vd-pill vd-tone-warning" th:if="${!d.revenue.failed and !d.revenue.data.gatewaysLive}">Gateways in test mode</span>
+                </div>
+                <th:block th:if="${d.revenue.failed}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+                <th:block th:unless="${d.revenue.failed}" th:with="r=${d.revenue.data}">
+                    <div class="vd-alert vd-alert-warning" th:if="${!r.gatewaysLive}" data-notice="simulated">
+                        Online payment gateways are not live yet. Gateway payments below are <strong>test records,
+                        not money received</strong>. Only payments confirmed by staff count as collected.
+                    </div>
+                    <th:block th:if="${!r.anyPayments}">
+                        <div th:replace="~{fragments/states :: empty('No payments have been recorded yet.')}"></div>
+                    </th:block>
+                    <th:block th:if="${r.anyPayments}">
+                        <div class="vd-mini-grid">
+                            <div class="vd-mini vd-tone-success" data-metric="collected">
+                                <span class="vd-mini-label" th:text="${r.gatewaysLive} ? 'Collected' : 'Collected (confirmed by staff)'">Collected</span>
+                                <span class="vd-mini-value vd-mini-money" th:text="${r.collected}">₹0</span>
+                                <span class="vd-mini-hint" th:text="'This month: ' + ${r.collectedThisMonth}">This month</span>
+                            </div>
+                            <div class="vd-mini" data-metric="gateway-test" th:unless="${r.gatewaysLive}">
+                                <span class="vd-mini-label">Gateway test payments <span class="vd-pill vd-tone-warning">Simulated</span></span>
+                                <span class="vd-mini-value vd-mini-money vd-muted-value" th:text="${r.gatewayTest}">₹0</span>
+                                <span class="vd-mini-hint" th:text="${r.gatewayTestCount} + ' test records, not revenue'">0</span>
+                            </div>
+                            <div class="vd-mini" data-metric="pending" th:classappend="${r.pendingCount > 0} ? 'vd-tone-warning'">
+                                <span class="vd-mini-label">Pending</span>
+                                <span class="vd-mini-value" th:text="${r.pendingCount}">0</span>
+                                <span class="vd-mini-hint" th:text="${r.pendingAmount}">₹0</span>
+                            </div>
+                            <div class="vd-mini" data-metric="failed" th:classappend="${r.failedCount > 0} ? 'vd-tone-danger'">
+                                <span class="vd-mini-label">Failed</span>
+                                <span class="vd-mini-value" th:text="${r.failedCount}">0</span>
+                                <span class="vd-mini-hint" th:text="${r.refundedCount} + ' refunded'">0 refunded</span>
+                            </div>
+                        </div>
+
+                        <h3 class="vd-subhead" th:text="'Last 6 months (' + ${r.chartCurrency} + ')'">Last 6 months</h3>
+                        <svg class="vd-chart" viewBox="0 0 600 160" role="img" aria-labelledby="vd-rev-chart-title">
+                            <title id="vd-rev-chart-title">Successful payments per month</title>
+                            <line class="vd-chart-axis" x1="0" y1="130" x2="600" y2="130"></line>
+                            <g th:each="m, it : ${r.months}">
+                                <rect class="vd-chart-collected" width="40"
+                                      th:attr="x=${it.index * 100 + 30}, y=${130 - m.collectedHeight}, height=${m.collectedHeight}"></rect>
+                                <rect class="vd-chart-test" width="40" th:unless="${r.gatewaysLive}"
+                                      th:attr="x=${it.index * 100 + 30}, y=${130 - m.collectedHeight - m.gatewayTestHeight}, height=${m.gatewayTestHeight}"></rect>
+                                <text class="vd-chart-label" y="150" text-anchor="middle"
+                                      th:attr="x=${it.index * 100 + 50}" th:text="${m.label}">Jan</text>
+                            </g>
+                        </svg>
+                        <div class="vd-legend">
+                            <span><span class="vd-legend-key vd-chart-collected-key" aria-hidden="true"></span>Collected</span>
+                            <span th:unless="${r.gatewaysLive}"><span class="vd-legend-key vd-chart-test-key" aria-hidden="true"></span>Gateway test payments (simulated)</span>
+                        </div>
+                        <p class="vd-cell-sub mb-0" th:if="${r.otherCurrenciesOmitted}">
+                            Payments in other currencies are included in the totals above but not in the chart.
+                        </p>
+                        <table class="visually-hidden">
+                            <caption>Successful payments per month</caption>
+                            <thead><tr><th scope="col">Month</th><th scope="col">Collected</th><th scope="col" th:unless="${r.gatewaysLive}">Gateway test payments</th></tr></thead>
+                            <tbody>
+                            <tr th:each="m : ${r.months}">
+                                <th scope="row" th:text="${m.label}">Jan</th>
+                                <td th:text="${m.collected}">₹0</td>
+                                <td th:unless="${r.gatewaysLive}" th:text="${m.gatewayTest}">₹0</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </th:block>
+                </th:block>
+            </section>
+        </div>
+
+        <!-- ============================ Recent activity ============================ -->
+        <div class="col-12" th:if="${d.activity != null}">
+            <section class="vd-card vd-card-pad" data-section="activity" aria-labelledby="vd-sec-activity">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-sec-activity">Recent onboarding activity</h2>
+                </div>
+                <th:block th:if="${d.activity.failed}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+                <th:block th:unless="${d.activity.failed}">
+                    <th:block th:if="${d.activity.data.isEmpty()}">
+                        <div th:replace="~{fragments/states :: empty('No onboarding activity yet.')}"></div>
+                    </th:block>
+                    <ul class="vd-activity" th:unless="${d.activity.data.isEmpty()}">
+                        <li th:each="a : ${d.activity.data}">
+                            <span class="vd-activity-dot" aria-hidden="true"></span>
+                            <div class="vd-activity-body">
+                                <div><span class="vd-cell-title" th:text="${a.subject}">School</span>
+                                    <span class="vd-cell-sub" th:text="'· ' + ${a.actor}">· System</span></div>
+                                <div class="vd-cell-sub" th:text="${a.description}">Submitted → Verified</div>
+                            </div>
+                            <time class="vd-activity-time" th:text="${a.when}">1 Jan, 10:00</time>
+                        </li>
+                    </ul>
+                </th:block>
+            </section>
+        </div>
+    </div>
+</main>
+</body>
+</html>

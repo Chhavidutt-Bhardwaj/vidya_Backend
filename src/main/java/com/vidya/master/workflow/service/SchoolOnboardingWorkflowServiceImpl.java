@@ -20,6 +20,7 @@ import com.vidya.master.payment.entity.PaymentProvider;
 import com.vidya.master.payment.entity.PaymentStatus;
 import com.vidya.master.payment.entity.PaymentTransaction;
 import com.vidya.master.payment.repository.PaymentTransactionRepository;
+import com.vidya.master.payment.service.PaymentRules;
 import com.vidya.master.payment.service.PaymentService;
 import com.vidya.master.provisioning.entity.TenantProvisioning;
 import com.vidya.master.provisioning.repository.TenantProvisioningRepository;
@@ -34,6 +35,7 @@ import com.vidya.master.subscription.entity.SubscriptionStatus;
 import com.vidya.master.subscription.repository.SchoolSubscriptionRepository;
 import com.vidya.master.subscription.repository.SubscriptionPlanRepository;
 import com.vidya.master.subscription.service.SchoolSubscriptionService;
+import com.vidya.master.subscription.service.SubscriptionRules;
 import com.vidya.master.tenant.entity.Tenant;
 import com.vidya.master.tenant.entity.TenantStatus;
 import com.vidya.master.tenant.repository.TenantRepository;
@@ -69,7 +71,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -115,6 +116,10 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
     @Lazy
     private SchoolOnboardingWorkflowService self;
 
+    /** Field-injected (optional) so the Lombok constructor used by existing tests is unchanged. */
+    @Autowired(required = false)
+    private com.vidya.tenant.registry.TenantRegistryService tenantRegistryService;
+
     private SchoolOnboardingWorkflowService self() {
         return self != null ? self : this;
     }
@@ -149,15 +154,23 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
 
         String prevStatus = onboarding.getStatus().name();
 
-        // Check if an unpaid subscription already exists for this school and plan (Idempotency)
+        // One current subscription per school (Step 3.8): serialize plan selection with every other subscription
+        // change of this school, then reuse, replace or refuse the school's current subscription.
+        schoolSubscriptionService.lockSchool(schoolId);
         List<SchoolSubscription> existingSubs = subscriptionRepository.findBySchoolId(schoolId);
+        List<SchoolSubscription> currentSubs = existingSubs.stream()
+                .filter(s -> SubscriptionRules.CURRENT.contains(s.getStatus()))
+                .toList();
         SchoolSubscriptionResponse subscriptionRes;
-        Optional<SchoolSubscription> reusableSub = existingSubs.stream()
+        boolean reusedSubscription = false;
+        // Idempotency: selecting the same plan again keeps the subscription already created for it.
+        Optional<SchoolSubscription> reusableSub = currentSubs.stream()
                 .filter(s -> s.getPlan().getId().equals(request.getPlanId()) && s.getStatus() == SubscriptionStatus.ACTIVE)
                 .findFirst();
 
         if (reusableSub.isPresent() && onboarding.getStatus() == OnboardingStatus.PLAN_SELECTED) {
             log.info("Idempotent plan selection: Reusing subscription [{}]", reusableSub.get().getSubscriptionCode());
+            reusedSubscription = true;
             SchoolSubscription sub = reusableSub.get();
             subscriptionRes = new SchoolSubscriptionResponse(
                     sub.getId(), sub.getSubscriptionCode(), sub.getSchoolId(), sub.getPlan().getId(),
@@ -167,6 +180,21 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
                     sub.getTrialEndDate(), sub.getCreatedAt(), sub.getUpdatedAt()
             );
         } else {
+            // A changed selection before payment replaces the earlier, unpaid subscription in this transaction.
+            // A paid subscription is never cancelled automatically.
+            for (SchoolSubscription earlier : currentSubs) {
+                if (paymentTransactionRepository.existsBySubscriptionIdAndStatus(earlier.getId(), PaymentStatus.SUCCESS)) {
+                    throw new BusinessException(ApiResponseCode.BUSINESS_ERROR, "Subscription " + earlier.getSubscriptionCode()
+                            + " has already been paid; it cannot be replaced by a new plan selection. A platform administrator can change the plan.");
+                }
+            }
+            for (SchoolSubscription earlier : currentSubs) {
+                // Its unpaid payment attempts are cancelled with it, so a late payment cannot settle the old plan.
+                paymentService.cancelOpenPaymentsForSubscription(earlier.getId(), "Subscription " + earlier.getSubscriptionCode()
+                        + " replaced by a new plan selection during onboarding " + onboarding.getOnboardingCode());
+                schoolSubscriptionService.cancelSubscription(earlier.getId(),
+                        "Replaced by a new plan selection during onboarding " + onboarding.getOnboardingCode());
+            }
             // Create immutable subscription snapshot
             SubscribeSchoolRequest subRequest = new SubscribeSchoolRequest(
                     schoolId,
@@ -174,7 +202,8 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
                     request.getBillingCycle() != null ? request.getBillingCycle() : plan.getBillingCycle(),
                     request.getDiscountAmount() != null ? request.getDiscountAmount() : BigDecimal.ZERO,
                     request.getAutoRenew() != null ? request.getAutoRenew() : true,
-                    request.getIsTrial() != null ? request.getIsTrial() : false
+                    request.getIsTrial() != null ? request.getIsTrial() : false,
+                    request.getDiscountReason()
             );
             subscriptionRes = schoolSubscriptionService.subscribeSchool(subRequest);
         }
@@ -185,12 +214,22 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
         onboarding.addCompletedStep(OnboardingStep.PLAN_SELECTION.name());
         SchoolOnboarding updated = onboardingRepository.save(onboarding);
 
-        // Audit Trail
-        recordActivity(updated, "PLAN_SELECTED", prevStatus, OnboardingStatus.PLAN_SELECTED.name(),
-                Map.of("planCode", subscriptionRes.planCode(),
-                        "planVersion", subscriptionRes.planVersion(),
-                        "finalAmount", subscriptionRes.finalAmount(),
-                        "subscriptionCode", subscriptionRes.subscriptionCode()));
+        // Audit Trail (the actor is recorded by recordActivity; a discount is recorded with its reason)
+        Map<String, Object> planMetadata = new java.util.LinkedHashMap<>();
+        planMetadata.put("planCode", subscriptionRes.planCode());
+        planMetadata.put("planVersion", subscriptionRes.planVersion());
+        planMetadata.put("discountAmount", subscriptionRes.discountAmount());
+        if (subscriptionRes.discountAmount() != null && subscriptionRes.discountAmount().signum() > 0
+                && request.getDiscountReason() != null && !request.getDiscountReason().isBlank()
+                && !reusedSubscription) {
+            // shown in the onboarding history: the amount with its currency, and the reason
+            planMetadata.put("discount", subscriptionRes.currency() + " "
+                    + subscriptionRes.discountAmount().setScale(2, java.math.RoundingMode.HALF_UP).toPlainString());
+            planMetadata.put("discountReason", request.getDiscountReason().strip());
+        }
+        planMetadata.put("finalAmount", subscriptionRes.finalAmount());
+        planMetadata.put("subscriptionCode", subscriptionRes.subscriptionCode());
+        recordActivity(updated, "PLAN_SELECTED", prevStatus, OnboardingStatus.PLAN_SELECTED.name(), planMetadata);
 
         return PlanSelectionResponse.builder()
                 .onboardingId(updated.getId())
@@ -238,16 +277,18 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
         School school = schoolRepository.findById(schoolId)
                 .orElseThrow(() -> new ResourceNotFoundException("School", schoolId));
 
-        // Retrieve latest subscription snapshot
-        List<SchoolSubscription> subs = subscriptionRepository.findBySchoolId(schoolId);
-        if (subs.isEmpty()) {
-            throw new BusinessException(ApiResponseCode.BUSINESS_ERROR, "No subscription plan selected for school. Select a plan first.");
-        }
-        SchoolSubscription subscription = latestSubscription(subs);
+        // The school's current subscription (the one the plan selection created) is what is paid for.
+        SchoolSubscription subscription = PaymentRules.currentSubscription(subscriptionRepository.findBySchoolId(schoolId))
+                .orElseThrow(() -> new BusinessException(ApiResponseCode.BUSINESS_ERROR,
+                        "No subscription plan selected for school. Select a plan first."));
 
+        // The default key names the subscription and provider: a retry of this attempt is idempotent, and a new plan
+        // selection (a new subscription) gets a new key.
+        // After a cancelled or failed attempt the default key moves on, so a new attempt never gets the closed payment.
         String idempotencyKey = (request.getIdempotencyKey() != null && !request.getIdempotencyKey().isBlank())
                 ? request.getIdempotencyKey()
-                : "ONB-PAY-" + onboarding.getOnboardingCode();
+                : PaymentRules.freshAttemptKey(PaymentRules.onboardingIdempotencyKey(onboarding.getOnboardingCode(),
+                        subscription.getSubscriptionCode(), request.getPaymentProvider()), paymentTransactionRepository::findByIdempotencyKey);
 
         InitiatePaymentRequest payRequest = InitiatePaymentRequest.builder()
                 .schoolId(schoolId)
@@ -329,6 +370,18 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
                     onboarding.getOnboardingCode(), onboarding.getStatus(), event.getTransactionCode());
             return;
         }
+        // The payment must be for this school and for the application's current subscription: a late success for a
+        // replaced plan, or for another school, never advances the application.
+        UUID onboardingSchoolId = onboarding.getSchool() != null ? onboarding.getSchool().getId() : null;
+        Optional<SchoolSubscription> currentSub = onboardingSchoolId == null ? Optional.empty()
+                : PaymentRules.currentSubscription(subscriptionRepository.findBySchoolId(onboardingSchoolId));
+        if (onboardingSchoolId == null || !onboardingSchoolId.equals(event.getSchoolId())
+                || event.getSubscriptionId() == null || currentSub.isEmpty()
+                || !currentSub.get().getId().equals(event.getSubscriptionId())) {
+            log.warn("Workflow: payment {} (school {}, subscription {}) is not for the current subscription of onboarding [{}]; not applied",
+                    event.getTransactionCode(), event.getSchoolId(), event.getSubscriptionId(), onboarding.getOnboardingCode());
+            return;
+        }
 
         String prevStatus = onboarding.getStatus().name();
         onboarding.setStatus(OnboardingStatus.PAYMENT_COMPLETED);
@@ -342,6 +395,48 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
                         "provider", event.getPaymentProvider() != null ? event.getPaymentProvider().name() : "MANUAL"));
 
         log.info("Workflow: Onboarding [{}] advanced to PAYMENT_COMPLETED", updated.getOnboardingCode());
+    }
+
+    /**
+     * Platform staff cancelled an open payment. When it was the application's last open payment and the application is
+     * still awaiting payment, payment is reopened: PAYMENT_PENDING returns to PLAN_SELECTED, keeping the subscription
+     * and plan, so a new payment can be requested (it gets a fresh idempotency key, see
+     * {@link PaymentRules#freshAttemptKey}). Runs in the cancelling transaction, after the payment service locked the
+     * subscription, so two cancellations for one application are applied one after the other.
+     */
+    @Override
+    @EventListener
+    @Transactional(transactionManager = "masterTransactionManager")
+    public void handlePaymentCancelled(com.vidya.master.workflow.event.PaymentCancelledEvent event) {
+        if (event.getOnboardingId() == null) {
+            return;
+        }
+        SchoolOnboarding onboarding = onboardingRepository.findById(event.getOnboardingId()).orElse(null);
+        if (onboarding == null || onboarding.getStatus() != OnboardingStatus.PAYMENT_PENDING) {
+            log.info("Workflow: payment {} cancelled; its application is not awaiting payment, nothing to reopen",
+                    event.getTransactionCode());
+            return;
+        }
+        boolean stillOpen = paymentTransactionRepository.findByOnboardingId(onboarding.getId()).stream()
+                .anyMatch(PaymentTransaction::isOpen);
+        if (stillOpen) {
+            log.info("Workflow: payment {} cancelled; application [{}] still has an open payment",
+                    event.getTransactionCode(), onboarding.getOnboardingCode());
+            return;
+        }
+        onboarding.getStatus().validateTransitionTo(OnboardingStatus.PLAN_SELECTED);
+        String prevStatus = onboarding.getStatus().name();
+        onboarding.setStatus(OnboardingStatus.PLAN_SELECTED);
+        onboarding.setCurrentStep(OnboardingStep.PAYMENT);
+        SchoolOnboarding updated = onboardingRepository.save(onboarding);
+        Map<String, Object> meta = new HashMap<>();
+        meta.put("transactionCode", event.getTransactionCode());
+        if (event.getReason() != null) {
+            meta.put("reason", event.getReason());
+        }
+        recordActivity(updated, "PAYMENT_CANCELLED", prevStatus, OnboardingStatus.PLAN_SELECTED.name(), meta);
+        log.info("Workflow: application [{}] returned to PLAN_SELECTED after its last open payment was cancelled",
+                updated.getOnboardingCode());
     }
 
     // -------------------------------------------------------------------------
@@ -426,6 +521,10 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
         // Only after plan selection (PLAN_SELECTED or PAYMENT_PENDING); never from an unverified onboarding.
         onboarding.getStatus().validateTransitionTo(OnboardingStatus.PAYMENT_WAIVED);
 
+        // Payment attempts still open are no longer needed: cancel them so none can settle after the waiver.
+        paymentService.cancelOpenPaymentsForOnboarding(onboarding.getId(),
+                "Payment waived for onboarding " + onboarding.getOnboardingCode());
+
         String prevStatus = onboarding.getStatus().name();
         onboarding.setStatus(OnboardingStatus.PAYMENT_WAIVED);
         onboarding.setCurrentStep(OnboardingStep.APPROVAL);
@@ -469,6 +568,13 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
         UUID schoolId = onboarding.getSchool() != null ? onboarding.getSchool().getId() : null;
         if (schoolId == null) {
             throw new BusinessException(ApiResponseCode.BUSINESS_ERROR, "Onboarding has no associated school");
+        }
+        // A PROVISIONING application may be resumed only after a crash, never while another attempt runs:
+        // two runs would create and migrate the same tenant database concurrently. (Two requests starting
+        // from APPROVED / FAILED at the same time are stopped by the optimistic lock on the status save.)
+        if (onboarding.getStatus() == OnboardingStatus.PROVISIONING && provisioningInProgress(onboarding, schoolId)) {
+            throw new BusinessException(ApiResponseCode.BUSINESS_ERROR,
+                    "Provisioning is already in progress for this school. Wait for it to finish before retrying.");
         }
 
         // 1. Ensure Tenant Entity Exists. The DB location is server configuration only (never from the request);
@@ -632,6 +738,9 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
         // 3. Complete Activation across all entities
         tenant.markActive();
         tenantRepository.save(tenant);
+        // The tenant registry is cached in Redis: drop the entry once ACTIVE is committed, so requests for
+        // the new school are not refused with a cached PROVISIONED status.
+        evictTenantCacheAfterCommit(tenant.getTenantCode());
 
         school.setTenantId(tenant.getId());
         school.setStatus(SchoolStatus.ACTIVE);
@@ -763,6 +872,31 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
     // Helper Methods
     // -------------------------------------------------------------------------
 
+    /** True while another provisioning attempt for this school may still be running ({@link ProvisioningRunCheck}). */
+    private boolean provisioningInProgress(SchoolOnboarding onboarding, UUID schoolId) {
+        TenantProvisioning record = tenantRepository.findBySchoolId(schoolId)
+                .flatMap(t -> tenantProvisioningRepository.findByTenantId(t.getId()))
+                .orElse(null);
+        return ProvisioningRunCheck.running(onboarding.getUpdatedAt(), record, Instant.now());
+    }
+
+    private void evictTenantCacheAfterCommit(String tenantCode) {
+        if (tenantRegistryService == null || tenantCode == null) {
+            return;
+        }
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            tenantRegistryService.evictCache(tenantCode);
+                        }
+                    });
+        } else {
+            tenantRegistryService.evictCache(tenantCode);
+        }
+    }
+
     private SchoolOnboarding findOnboardingOrThrow(UUID id) {
         return onboardingRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("SchoolOnboarding", id));
@@ -783,13 +917,6 @@ public class SchoolOnboardingWorkflowServiceImpl implements SchoolOnboardingWork
     }
 
     /** Most recently created subscription for the school (repository order is not guaranteed). */
-    private SchoolSubscription latestSubscription(List<SchoolSubscription> subs) {
-        return subs.stream()
-                .max(Comparator.comparing(SchoolSubscription::getCreatedAt,
-                        Comparator.nullsFirst(Comparator.naturalOrder())))
-                .orElse(subs.get(0));
-    }
-
     /**
      * Records an audit activity. The actor is resolved exclusively from the SecurityContext
      * ({@link OnboardingActor}); request-supplied identities are never used.

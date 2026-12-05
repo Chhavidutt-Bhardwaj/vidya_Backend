@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!-- Role assignments directory (/app/access/users): platform and community accounts; paged in the database. -->
+<main class="vd-content vd-access">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+    <nav th:replace="~{app/access/nav :: tabs('users')}"></nav>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-au-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-au-title">Accounts</h2>
+            <span class="vd-card-meta" th:if="${rows != null}" th:text="${rows.totalElements} + ' account(s)'">0</span>
+        </div>
+        <form class="vd-filters" method="get" th:action="@{/app/access/users}" role="search" aria-label="Search accounts" data-vd-autosubmit>
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100"
+                       placeholder="Name, email, phone or user code" th:value="${query.q}" data-vd-focus autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-type">Account type</label>
+                <select id="vd-type" name="type" class="form-select">
+                    <option value="">All account types</option>
+                    <option th:each="t : ${types}" th:value="${t.name()}" th:text="${uv.accountType(t)}" th:selected="${query.filter('type') == t.name()}">Type</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-role">Role code</label>
+                <input id="vd-role" name="role" class="form-control" maxlength="50" placeholder="Role code" th:value="${query.filter('role')}" autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'" th:selected="${query.size() == n}">20</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort()}" th:unless="${query.sortDefault()}">
+            <input type="hidden" name="dir" th:value="${query.dir()}" th:unless="${query.sortDefault()}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary" data-loading-text="Searching">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/access/users}" th:if="${query.filtered()}" data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty('No accounts match these filters.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="visually-hidden">Accounts</caption>
+                    <thead><tr>
+                        <th scope="col" th:aria-sort="${query.ariaSort('name')}"><a class="vd-sort" th:href="@{${query.sortUrl('name')}}" th:classappend="${query.sort() == 'name'} ? 'is-sorted'">Account</a></th>
+                        <th scope="col">Account type</th>
+                        <th scope="col">Assigned roles</th>
+                        <th scope="col">Status</th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="u : ${rows.content}" th:data-user="${u.userCode}">
+                        <td><a class="vd-cell-title" th:href="@{/app/access/users/{c}(c=${u.userCode})}" th:text="${u.fullName}">Name</a>
+                            <div class="vd-cell-sub" th:text="${u.email}">mail</div></td>
+                        <td th:text="${uv.accountType(u.accountType)}">Type</td>
+                        <td><span th:if="${u.roles.isEmpty()}" class="vd-cell-sub">None</span>
+                            <span th:each="r : ${u.roles}" class="vd-pill vd-tone-primary me-1" th:text="${r}">Role</span></td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${uv.tone(u.status)}" th:text="${uv.status(u.status)}">Active</span></td>
+                        <td class="text-end"><a class="btn btn-link btn-sm" th:href="@{/app/access/users/{c}/effective(c=${u.userCode})}">Effective access</a></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+    </section>
+</main>
+</body>
+</html>

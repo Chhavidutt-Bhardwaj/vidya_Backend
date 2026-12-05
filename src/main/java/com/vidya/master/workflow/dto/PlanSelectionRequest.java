@@ -25,8 +25,12 @@ public class PlanSelectionRequest {
     @Schema(description = "Billing cycle (optional, defaults to plan billing cycle)", example = "ANNUAL")
     private BillingCycle billingCycle;
 
-    @Schema(description = "Discount amount to apply", example = "500.00")
+    @Schema(description = "Discount amount to apply; above zero it needs SUBSCRIPTION_MANAGE on a platform account and a discountReason", example = "500.00")
     private BigDecimal discountAmount;
+
+    @Schema(description = "Why the discount is given; required when discountAmount is above zero", example = "Launch offer")
+    @jakarta.validation.constraints.Size(max = 500, message = "Discount reason can have at most 500 characters")
+    private String discountReason;
 
     @Schema(description = "Whether the subscription should auto renew", example = "true")
     private Boolean autoRenew;

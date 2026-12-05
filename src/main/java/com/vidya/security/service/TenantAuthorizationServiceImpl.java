@@ -148,8 +148,11 @@ public class TenantAuthorizationServiceImpl implements TenantAuthorizationServic
         }
 
         // School status validation for non-platform admins
-        if (school.getStatus() == SchoolStatus.DEACTIVATED) {
-            auditAccessDenied(user, "SCHOOL:" + schoolId, "School is DEACTIVATED");
+        // A suspended, deactivated or archived school is closed to its own users (and community users);
+        // platform accounts returned above so they can still manage it.
+        if (school.getStatus() == SchoolStatus.SUSPENDED || school.getStatus() == SchoolStatus.DEACTIVATED
+                || school.getStatus() == SchoolStatus.ARCHIVED) {
+            auditAccessDenied(user, "SCHOOL:" + schoolId, "School is " + school.getStatus());
             return false;
         }
 

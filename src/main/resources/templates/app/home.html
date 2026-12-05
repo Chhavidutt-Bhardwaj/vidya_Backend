@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!-- Home (/app). Role dashboards replace this content in later steps. -->
+<main class="vd-content">
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-account-heading">
+        <div class="vd-card-head">
+            <h2 class="vd-card-title" id="vd-account-heading">Your account</h2>
+        </div>
+        <div class="row g-4">
+            <div class="col-12 col-md-6 col-xl-3">
+                <div class="vd-info-label">Signed in as</div>
+                <div class="vd-info-value" th:text="${currentUser.email}">email</div>
+            </div>
+            <div class="col-12 col-md-6 col-xl-3">
+                <div class="vd-info-label">Role</div>
+                <span class="vd-badge" th:text="${shell.roleLabel}">Role</span>
+            </div>
+            <div class="col-12 col-md-6 col-xl-3">
+                <div class="vd-info-label">Workspace</div>
+                <div class="vd-info-value" th:text="${shell.workspaceName}">Workspace</div>
+            </div>
+            <div class="col-12 col-md-6 col-xl-3">
+                <div class="vd-info-label">Permissions</div>
+                <div class="vd-info-value" th:text="${permissionCount}">0</div>
+            </div>
+        </div>
+    </section>
+
+    <section class="vd-card vd-card-pad vd-note mt-4">
+        <h2 class="vd-card-title">Modules</h2>
+        <p class="mb-0 text-muted">
+            The menu on the left shows the modules your role can use. Entries marked
+            <span class="vd-soon">Soon</span> are being built and will open here when ready.
+        </p>
+    </section>
+</main>
+</body>
+</html>

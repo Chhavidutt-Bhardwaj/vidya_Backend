@@ -68,7 +68,8 @@ class AccessControlServiceTest {
     @BeforeEach
     void setUp() {
         service = new AccessControlService(permissionRepository, roleRepository, assignmentRepository, overrideRepository,
-                userRepository, featureRepository, effectiveAccessService, eventPublisher);
+                userRepository, featureRepository, effectiveAccessService, eventPublisher,
+                new SuperUserGuard(userRepository));
         schoolId = UUID.randomUUID();
         schoolAdmin = new PlatformUser("USR-A", "a@school.edu", "h", "Ad", "Min", null, PlatformRole.SCHOOL_ADMIN, schoolId);
         schoolAdmin.setId(UUID.randomUUID());

@@ -1,0 +1,307 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  School subscription page (/app/subscriptions/{id}). ${d}: SubscriptionManagementViews.SubscriptionDetail.
+  The subscription's commercial terms are a snapshot and never change; status changes, renewals and plan changes
+  are confirmed in dialogs (outside the animated cards, so they stay fixed to the window) and checked again on the
+  server (status, eligibility and the row version). Actions are shown only to users who may manage subscriptions.
+-->
+<main class="vd-content vd-access vd-plans vd-subs">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad vd-school-head" aria-label="Subscription summary">
+        <div class="vd-school-head-main">
+            <code class="vd-code" th:text="${d.code}">SUB</code>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${sv.statusTone(d.status)}" th:text="${sv.status(d.status)}" data-field="status">Active</span>
+            <span class="vd-pill vd-tone-danger" th:if="${d.pastEnd}" data-flag="PAST_END">Past end date</span>
+            <span class="vd-pill vd-tone-warning" th:if="${d.trialEnded}" data-flag="TRIAL_ENDED">Trial ended</span>
+            <span class="vd-pill vd-tone-warning" th:if="${d.endingSoon}" data-flag="ENDING_SOON">Ends soon</span>
+        </div>
+        <div class="vd-school-actions" th:if="${canManage}">
+            <a class="btn btn-sm btn-outline-secondary" th:if="${d.canChangePlan()}" th:href="@{/app/subscriptions/{id}/change-plan(id=${d.id})}" data-action="CHANGE_PLAN">Change plan</a>
+            <button type="button" class="btn btn-sm btn-outline-secondary" th:if="${d.canRenew()}" data-bs-toggle="modal" data-bs-target="#vd-sub-renew" data-action="RENEW">Renew</button>
+            <button type="button" class="btn btn-sm btn-outline-warning" th:if="${d.canSuspend()}" data-bs-toggle="modal" data-bs-target="#vd-sub-suspend" data-action="SUSPEND">Suspend</button>
+            <button type="button" class="btn btn-sm btn-primary" th:if="${d.canReactivate()}" data-bs-toggle="modal" data-bs-target="#vd-sub-reactivate" data-action="REACTIVATE">Reactivate</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" th:if="${d.canCancel()}" data-bs-toggle="modal" data-bs-target="#vd-sub-cancel" data-action="CANCEL">Cancel subscription</button>
+        </div>
+        <p class="vd-cell-sub mb-0 w-100">
+            <span th:text="${d.school.name}">School</span>
+            <code class="ms-1" th:text="${d.school.code}">CODE</code>
+            <a class="ms-2" th:if="${d.school.code != null}" th:href="@{/app/schools/{c}(c=${d.school.code})}" data-action="open-school">Open school</a>
+        </p>
+    </section>
+
+    <div class="vd-notice vd-notice-warning" th:if="${d.duplicates()}" data-field="duplicates"
+         th:text="'This school has ' + ${d.schoolCurrentCount} + ' current subscriptions. Nothing was changed automatically; cancel the extra ones before renewing or changing the plan.'">Duplicates</div>
+    <div class="vd-notice" th:if="${d.pastEnd}" data-field="past-end"
+         th:text="'The end date (' + ${vh.date(d.endDate)} + ') has passed. This is reported only: the subscription and the access of the school are unchanged until it is renewed, cancelled or changed.'">Past end</div>
+    <div class="vd-notice" th:if="${d.trialEnded}" data-field="trial-ended"
+         th:text="'The trial ended on ' + ${vh.date(d.trialEndDate)} + '. This is reported only; the trial is not ended automatically.'">Trial ended</div>
+    <div class="vd-notice" th:if="${canManage and d.current() and !d.canRenew()}" data-field="renew-restriction" th:text="'Renewal: ' + ${d.renewRestriction}">Restriction</div>
+
+    <div class="row g-3">
+        <section class="col-12 col-xl-4" aria-labelledby="vd-sub-terms">
+            <div class="vd-card vd-card-pad h-100">
+                <h2 class="vd-card-title mb-3" id="vd-sub-terms">Terms</h2>
+                <div class="vd-plan-price mb-3" data-field="total"><span th:text="${vh.money(d.finalAmount, d.currency)}">INR 0.00</span>
+                    <small th:text="${pv.per(d.cycle)}">per month</small></div>
+                <dl class="vd-dl">
+                    <div><dt>Plan version</dt><dd><a th:href="@{/app/plans/{id}(id=${d.planId})}" data-field="plan" th:text="${d.planCode} + ' v' + ${d.planVersion}">PLAN v1</a>
+                        <span class="vd-cell-sub" th:text="'· ' + ${d.planName}">· name</span>
+                        <span class="vd-pill vd-tone-warning ms-1" th:if="${d.planStatus != null and d.planStatus.name() != 'ACTIVE'}" th:text="${pv.status(d.planStatus)}" data-field="plan-status">Deprecated</span>
+                        <span class="vd-pill vd-tone-primary ms-1" th:if="${d.planCustom}">Custom</span></dd></div>
+                    <div><dt>Billing period</dt><dd th:text="${pv.cycle(d.cycle)}" data-field="cycle">Monthly</dd></div>
+                    <div><dt>Base amount</dt><dd th:text="${vh.money(d.baseAmount, d.currency)}" data-field="base">—</dd></div>
+                    <div><dt>Discount</dt><dd><span th:text="${vh.money(d.discountAmount, d.currency)}" data-field="discount">—</span>
+                        <div class="vd-cell-sub" th:if="${d.discountReason != null}" th:text="${d.discountReason}" data-field="discount-reason">Reason</div></dd></div>
+                    <div><dt>GST</dt><dd th:text="${vh.money(d.taxAmount, d.currency)}" data-field="tax">—</dd></div>
+                    <div><dt>Total</dt><dd th:text="${vh.money(d.finalAmount, d.currency)}">—</dd></div>
+                    <div><dt>Start</dt><dd th:text="${vh.date(d.startDate)}" data-field="start">—</dd></div>
+                    <div><dt>End</dt><dd th:text="${d.endDate != null} ? ${vh.date(d.endDate)} : 'No end date'" data-field="end">—</dd></div>
+                    <div th:if="${d.trialEndDate != null}"><dt>Trial ends</dt><dd th:text="${vh.date(d.trialEndDate)}" data-field="trial-end">—</dd></div>
+                    <div><dt>Auto-renew</dt><dd th:text="${d.autoRenew} ? 'On (not processed automatically)' : 'Off'" data-field="auto-renew">Off</dd></div>
+                    <div><dt>Created</dt><dd th:text="${vh.dateTime(d.createdAt)} + (${d.createdByName != null} ? ' by ' + ${d.createdByName} : '')">—</dd></div>
+                </dl>
+            </div>
+        </section>
+
+        <section class="col-12 col-xl-8" aria-labelledby="vd-sub-ent">
+            <div class="vd-card vd-card-pad h-100">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-sub-ent">Effective entitlements</h2>
+                    <span class="vd-card-meta" th:text="${d.status.name() == 'ACTIVE' or d.status.name() == 'TRIAL'} ? 'Plan features plus school overrides' : 'This subscription grants no features in its current status, and overrides do not apply'">meta</span>
+                </div>
+                <th:block th:if="${d.entitlements.isEmpty()}"><div th:replace="~{fragments/states :: empty('The plan version includes no features and the school has no overrides.')}"></div></th:block>
+                <div th:each="g : ${d.entitlements}" class="mb-3" data-section="entitlements">
+                    <h3 class="vd-module-title" th:text="${pv.module(g.module)}">Module</h3>
+                    <ul class="list-unstyled mb-0">
+                        <li th:each="e : ${g.items}" class="vd-ent-row" th:data-feature="${e.featureCode}">
+                            <span th:text="${e.name}">Feature</span> <code class="ms-1" th:text="${e.featureCode}">CODE</code>
+                            <span class="vd-pill ms-1" th:classappend="'vd-tone-' + ${sv.sourceTone(e.source)}" th:text="${sv.source(e.source)}" data-field="source">Plan</span>
+                            <span class="vd-cell-sub ms-1" th:if="${e.enabled}" th:text="'Limit: ' + ${pv.limit(e.limit)}" data-field="limit">Limit</span>
+                            <span class="vd-cell-sub ms-1" th:if="${!e.enabled}" data-field="off">Off</span>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-sub-ovr" id="overrides" data-section="overrides">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-sub-ovr">School feature overrides</h2>
+            <span class="vd-card-meta">Apply to the school while it has a trial or active subscription; a suspended subscription grants nothing, overrides included. An inactive catalogue feature stays off whatever the override says.</span>
+        </div>
+        <th:block th:if="${d.overrides.isEmpty()}"><div th:replace="~{fragments/states :: empty('The school has no feature overrides.')}"></div></th:block>
+        <div class="table-responsive" th:unless="${d.overrides.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <caption class="visually-hidden">Feature overrides</caption>
+                <thead><tr><th scope="col">Feature</th><th scope="col">Override</th><th scope="col">Limit</th><th scope="col">Notes</th><th scope="col">Changed</th>
+                    <th scope="col" th:if="${canManage}"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <tbody>
+                <tr th:each="o : ${d.overrides}" th:data-override="${o.featureCode}">
+                    <td><span th:text="${o.featureName}">Feature</span> <code th:text="${o.featureCode}">CODE</code>
+                        <span class="vd-pill vd-tone-neutral ms-1" th:unless="${o.featureActive}">Inactive</span></td>
+                    <td><span class="vd-pill" th:classappend="${o.enabled} ? 'vd-tone-success' : 'vd-tone-neutral'" th:text="${o.enabled} ? 'Enabled' : 'Disabled'">Enabled</span></td>
+                    <td th:text="${o.enabled} ? ${pv.limit(o.limit)} : '—'">Unlimited</td>
+                    <td class="vd-cell-sub" th:text="${o.notes != null} ? ${o.notes} : '—'">notes</td>
+                    <td class="vd-cell-sub" th:text="${vh.dateTime(o.updatedAt)} + (${o.byName != null} ? ' by ' + ${o.byName} : '')">when</td>
+                    <td class="text-end" th:if="${canManage}">
+                        <button type="button" class="btn btn-sm btn-outline-danger" data-bs-toggle="modal" th:attr="data-bs-target='#vd-ovr-rm-' + ${o.featureCode}" data-action="REMOVE_OVERRIDE">Remove</button></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+        <form class="row g-2 align-items-end mt-3" method="post" th:action="@{/app/subscriptions/{id}/overrides(id=${d.id})}" th:if="${canManage}" data-section="override-form">
+            <div class="col-12 col-md-4">
+                <label class="form-label" for="vd-ovr-feature">Feature</label>
+                <select class="form-select" id="vd-ovr-feature" name="featureCode" required>
+                    <option value="">Choose a feature</option>
+                    <option th:each="f : ${d.featureOptions}" th:value="${f.code}" th:text="${pv.module(f.module)} + ' · ' + ${f.name} + (${f.active} ? '' : ' (inactive: can only be disabled)')">Feature</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label" for="vd-ovr-enabled">Override</label>
+                <select class="form-select" id="vd-ovr-enabled" name="enabled">
+                    <option value="true">Enable</option>
+                    <option value="false">Disable</option>
+                </select>
+            </div>
+            <div class="col-6 col-md-2">
+                <label class="form-label" for="vd-ovr-limit">Usage limit</label>
+                <input class="form-control" id="vd-ovr-limit" name="usageLimit" type="number" min="1" step="1" placeholder="Unlimited">
+            </div>
+            <div class="col-12 col-md-3">
+                <label class="form-label" for="vd-ovr-notes">Notes</label>
+                <input class="form-control" id="vd-ovr-notes" name="notes" maxlength="1000">
+            </div>
+            <div class="col-12 col-md-1 d-grid">
+                <button type="submit" class="btn btn-outline-primary" data-loading-text="Saving" data-action="SAVE_OVERRIDE">Save</button>
+            </div>
+        </form>
+    </section>
+
+    <div class="row g-3">
+        <section class="col-12 col-xl-6" aria-labelledby="vd-sub-pay">
+            <div class="vd-card vd-card-pad h-100">
+                <h2 class="vd-card-title mb-2" id="vd-sub-pay">Payments</h2>
+                <p class="vd-cell-sub">Payment transactions linked to this subscription (read only).</p>
+                <th:block th:if="${d.payments.isEmpty()}"><div th:replace="~{fragments/states :: empty('No payment is linked to this subscription.')}"></div></th:block>
+                <div class="table-responsive" th:unless="${d.payments.isEmpty()}">
+                    <table class="table vd-table align-middle mb-0" data-section="payments">
+                        <caption class="visually-hidden">Payments</caption>
+                        <thead><tr><th scope="col">Transaction</th><th scope="col">Status</th><th scope="col" class="text-end">Amount</th><th scope="col">When</th></tr></thead>
+                        <tbody>
+                        <tr th:each="p : ${d.payments}" th:data-payment="${p.transactionCode}">
+                            <td><a th:if="${#authorization.expression('hasAuthority(''PAYMENT_READ'')')}" th:href="@{/app/payments(q=${p.transactionCode})}" data-field="payment-link"><code th:text="${p.transactionCode}">TXN</code></a>
+                                <code th:unless="${#authorization.expression('hasAuthority(''PAYMENT_READ'')')}" th:text="${p.transactionCode}">TXN</code>
+                                <div class="vd-cell-sub" th:text="${vh.join(p.provider, p.method)}">provider</div></td>
+                            <td><span class="vd-pill" th:classappend="'vd-tone-' + ${sv.paymentTone(p.status)}" th:text="${vh.label(p.status)}">Status</span></td>
+                            <td class="text-end" th:text="${vh.money(p.amount, p.currency)}">INR 0.00</td>
+                            <td class="vd-cell-sub" th:text="${vh.dateTime(p.completedAt != null ? p.completedAt : p.createdAt)}">when</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+        <section class="col-12 col-xl-6" aria-labelledby="vd-sub-school-subs">
+            <div class="vd-card vd-card-pad h-100">
+                <h2 class="vd-card-title mb-2" id="vd-sub-school-subs">The school's subscriptions</h2>
+                <div class="table-responsive">
+                    <table class="table vd-table align-middle mb-0" data-section="school-subscriptions">
+                        <caption class="visually-hidden">All subscriptions of the school</caption>
+                        <thead><tr><th scope="col">Subscription</th><th scope="col">Plan</th><th scope="col">Status</th><th scope="col">Period</th></tr></thead>
+                        <tbody>
+                        <tr th:each="r : ${d.schoolSubscriptions}" th:data-subscription="${r.code}" th:classappend="${r.id == d.id} ? 'is-current'">
+                            <td><a th:href="@{/app/subscriptions/{id}(id=${r.id})}" th:text="${r.code}" th:attr="aria-current=${r.id == d.id} ? 'page' : null">SUB</a></td>
+                            <td><code th:text="${r.planCode} + ' v' + ${r.planVersion}">PLAN v1</code></td>
+                            <td><span class="vd-pill" th:classappend="'vd-tone-' + ${sv.statusTone(r.status)}" th:text="${sv.status(r.status)}">Active</span></td>
+                            <td class="vd-cell-sub" th:text="${vh.date(r.startDate)} + ' – ' + (${r.endDate != null} ? ${vh.date(r.endDate)} : 'no end')">period</td>
+                        </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-sub-history">
+        <h2 class="vd-card-title mb-2" id="vd-sub-history">History</h2>
+        <th:block th:if="${d.history.isEmpty()}"><div th:replace="~{fragments/states :: empty('No changes recorded for this subscription yet.')}"></div></th:block>
+        <ul class="vd-activity" th:unless="${d.history.isEmpty()}" data-section="subscription-history">
+            <li th:each="e : ${d.history}">
+                <span class="vd-activity-dot" aria-hidden="true"></span>
+                <div class="vd-activity-body">
+                    <div><span class="vd-cell-title" th:text="${sv.auditAction(e.action)}">Changed</span>
+                        <span class="vd-cell-sub" th:text="'· ' + ${e.actorName}">· Actor</span></div>
+                    <div class="vd-cell-sub" th:each="x : ${e.details}" th:text="${sv.auditKey(x.key)} + ': ' + ${x.value}">k: v</div>
+                </div>
+                <time class="vd-activity-time" th:datetime="${e.at}" th:text="${vh.dateTime(e.at)}">When</time>
+            </li>
+        </ul>
+    </section>
+
+    <th:block th:if="${canManage}">
+    <!-- Cancel (any current status → CANCELLED) -->
+    <div class="modal fade" id="vd-sub-cancel" tabindex="-1" aria-labelledby="vd-sub-cancel-t" aria-hidden="true" th:if="${d.canCancel()}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/subscriptions/{id}/cancel(id=${d.id})}">
+                <input type="hidden" name="version" th:value="${d.version}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-sub-cancel-t" th:text="'Cancel ' + ${d.code} + '?'">Cancel?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>The school loses this plan's features straight away. The subscription, its amounts and its history are kept. No refund is made.</p>
+                    <label class="form-label" for="vd-cancel-reason">Reason</label>
+                    <textarea class="form-control" id="vd-cancel-reason" name="reason" rows="2" maxlength="500" required></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Keep it</button>
+                    <button type="submit" class="btn btn-danger" data-loading-text="Cancelling">Cancel subscription</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Suspend (ACTIVE / PAST_DUE → SUSPENDED) -->
+    <div class="modal fade" id="vd-sub-suspend" tabindex="-1" aria-labelledby="vd-sub-suspend-t" aria-hidden="true" th:if="${d.canSuspend()}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/subscriptions/{id}/suspend(id=${d.id})}">
+                <input type="hidden" name="version" th:value="${d.version}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-sub-suspend-t" th:text="'Suspend ' + ${d.code} + '?'">Suspend?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>While suspended the school has none of its features: neither this plan's nor its feature overrides. Dates are not changed, and reactivating restores the features without extending them.</p>
+                    <label class="form-label" for="vd-suspend-reason">Reason</label>
+                    <textarea class="form-control" id="vd-suspend-reason" name="reason" rows="2" maxlength="500" required></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-warning" data-loading-text="Suspending">Suspend</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Reactivate (SUSPENDED → ACTIVE) -->
+    <div class="modal fade" id="vd-sub-reactivate" tabindex="-1" aria-labelledby="vd-sub-reactivate-t" aria-hidden="true" th:if="${d.canReactivate()}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/subscriptions/{id}/reactivate(id=${d.id})}">
+                <input type="hidden" name="version" th:value="${d.version}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-sub-reactivate-t" th:text="'Reactivate ' + ${d.code} + '?'">Reactivate?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p th:text="'The school gets the features of the plan again. The period is not extended: it still ends ' + (${d.endDate != null} ? 'on ' + ${vh.date(d.endDate)} : 'never') + '.'">Text</p>
+                    <label class="form-label" for="vd-reactivate-reason">Reason <span class="vd-cell-sub">(optional)</span></label>
+                    <textarea class="form-control" id="vd-reactivate-reason" name="reason" rows="2" maxlength="500"></textarea>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Reactivating">Reactivate</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Renew (new row on the same plan version) -->
+    <div class="modal fade" id="vd-sub-renew" tabindex="-1" aria-labelledby="vd-sub-renew-t" aria-hidden="true" th:if="${d.canRenew()}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/subscriptions/{id}/renew(id=${d.id})}">
+                <input type="hidden" name="version" th:value="${d.version}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-sub-renew-t" th:text="'Renew ' + ${d.code} + '?'">Renew?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p th:text="'A new subscription starts on ' + ${vh.date(d.renewalStart)} + ' on the same plan version, ' + ${d.planCode} + ' v' + ${d.planVersion} + ', at ' + ${vh.money(d.renewalQuote.total, d.currency)} + ' including GST (' + ${vh.money(d.renewalQuote.subtotal, d.currency)} + ' + ' + ${vh.money(d.renewalQuote.tax, d.currency)} + ' GST) before any discount.'" data-field="renewal-terms">Terms</p>
+                    <p class="vd-notice vd-notice-warning" th:if="${d.planStatus != null and d.planStatus.name() == 'DEPRECATED'}" data-field="renew-deprecated">This plan version is deprecated. Renewing keeps the school on it; it is not offered to new subscriptions.</p>
+                    <p th:if="${d.current()}">This subscription is closed as expired; its terms and history are kept.</p>
+                    <div class="row g-2">
+                        <div class="col-5"><label class="form-label" for="vd-renew-discount">Discount <span class="vd-cell-sub">(optional)</span></label>
+                            <input class="form-control" id="vd-renew-discount" name="discount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?" placeholder="0.00"></div>
+                        <div class="col-7"><label class="form-label" for="vd-renew-reason">Discount reason</label>
+                            <input class="form-control" id="vd-renew-reason" name="discountReason" maxlength="500"></div>
+                    </div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Renewing">Renew</button></div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Remove an override -->
+    <div class="modal fade" th:each="o : ${d.overrides}" th:id="'vd-ovr-rm-' + ${o.featureCode}" tabindex="-1" aria-hidden="true"
+         th:attr="aria-labelledby='vd-ovr-rm-t-' + ${o.featureCode}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/subscriptions/{id}/overrides/remove(id=${d.id})}">
+                <input type="hidden" name="featureCode" th:value="${o.featureCode}">
+                <div class="modal-header"><h2 class="modal-title fs-5" th:id="'vd-ovr-rm-t-' + ${o.featureCode}" th:text="'Remove the ' + ${o.featureCode} + ' override?'">Remove?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p>The feature then follows the school's plan again.</p>
+                    <label class="form-label" th:for="'vd-ovr-rm-r-' + ${o.featureCode}">Reason <span class="vd-cell-sub">(optional)</span></label>
+                    <input class="form-control" th:id="'vd-ovr-rm-r-' + ${o.featureCode}" name="reason" maxlength="500">
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="submit" class="btn btn-danger" data-loading-text="Removing">Remove override</button></div>
+            </form>
+        </div>
+    </div>
+    </th:block>
+</main>
+</body>
+</html>

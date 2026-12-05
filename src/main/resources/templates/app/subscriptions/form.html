@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  New subscription (/app/subscriptions/new) and change plan (/app/subscriptions/{id}/change-plan).
+  Step 1 (new only): find the school by code. Step 2: choose an eligible plan version (only ACTIVE plans in effect,
+  standard or the school's own custom plans), trial, auto-renew and an optional discount with its reason; "Review"
+  reloads the page with a server-calculated quote. Step 3: confirm in a dialog; the amount is recalculated on save.
+  The billing period is always the plan's own. ${mode}: 'new' or 'change'.
+-->
+<main class="vd-content vd-access vd-plans vd-subs">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-sub-school" th:if="${mode == 'new'}" data-section="school-lookup">
+        <h2 class="vd-card-title mb-2" id="vd-sub-school">1. School</h2>
+        <form class="row g-2 align-items-end" method="get" th:action="@{/app/subscriptions/new}">
+            <div class="col-12 col-md-6">
+                <label class="form-label" for="vd-school">School code</label>
+                <input class="form-control" id="vd-school" name="school" maxlength="50" required autocomplete="off"
+                       th:value="${form.school}" th:classappend="${schoolError != null} ? 'is-invalid'" placeholder="e.g. SCH-0001">
+                <div class="invalid-feedback" th:if="${schoolError != null}" th:text="${schoolError}" data-field="school-error">Not found</div>
+            </div>
+            <div class="col-12 col-md-auto d-grid"><button type="submit" class="btn btn-outline-primary" data-action="find-school">Find school</button></div>
+        </form>
+        <p class="vd-cell-sub mt-2 mb-0" th:if="${context != null}">
+            <span class="vd-cell-title" th:text="${context.school.name}" data-field="school-name">School</span>
+            <code class="ms-1" th:text="${context.school.code}">CODE</code>
+            <span class="ms-1" th:text="'· ' + ${vh.label(context.school.status)}">· status</span></p>
+    </section>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-sub-current" th:if="${mode == 'change'}" data-section="current">
+        <h2 class="vd-card-title mb-2" id="vd-sub-current">Current subscription</h2>
+        <p class="mb-1"><a th:href="@{/app/subscriptions/{id}(id=${d.id})}" th:text="${d.code}">SUB</a>
+            · <code th:text="${d.planCode} + ' v' + ${d.planVersion}">PLAN v1</code>
+            · <span th:text="${vh.money(d.finalAmount, d.currency)} + ' ' + ${pv.per(d.cycle)}">INR</span>
+            · <span th:text="${sv.status(d.status)}">Active</span></p>
+        <p class="vd-cell-sub mb-0">Changing the plan cancels this subscription and creates a new one starting today, in one step.
+            There is no proration and no refund; the cancelled subscription and its payments are kept.</p>
+    </section>
+
+    <div class="vd-notice vd-notice-warning" th:if="${mode == 'new' and context != null and context.blockedReason() != null}" data-field="blocked">
+        <span th:text="${context.blockedReason()}">Blocked</span>
+        <a class="ms-1" th:each="r : ${context.current}" th:href="@{/app/subscriptions/{id}(id=${r.id})}" th:text="${r.code}">SUB</a>
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-sub-plan"
+             th:if="${context != null and (mode == 'change' or context.blockedReason() == null)}" data-section="plan-choice">
+        <h2 class="vd-card-title mb-2" id="vd-sub-plan" th:text="${mode == 'new'} ? '2. Plan and price' : 'New plan and price'">Plan</h2>
+        <th:block th:if="${context.plans.isEmpty()}"><div th:replace="~{fragments/states :: empty('No plan is open to this school: publish a plan (or a custom plan for the school) first.')}"></div></th:block>
+        <form method="get" th:unless="${context.plans.isEmpty()}" id="vd-sub-review"
+              th:action="${mode == 'new'} ? @{/app/subscriptions/new} : @{/app/subscriptions/{id}/change-plan(id=${d.id})}">
+            <input type="hidden" name="school" th:value="${form.school}" th:if="${mode == 'new'}">
+            <input type="hidden" name="review" value="1">
+            <div th:if="${formError != null}" class="vd-notice vd-notice-danger" role="alert" th:text="${formError}" data-field="form-error">Error</div>
+            <fieldset class="mb-3">
+                <legend class="form-label">Plan version</legend>
+                <div class="vd-plan-options">
+                    <label class="vd-plan-option" th:each="p : ${context.plans}" th:data-plan="${p.code} + '-v' + ${p.version}"
+                           th:classappend="${mode == 'change' and p.id == d.planId} ? 'is-disabled'">
+                        <input class="form-check-input" type="radio" name="plan" required th:value="${p.id}" th:checked="${form.selected(p.id)}"
+                               th:disabled="${mode == 'change' and p.id == d.planId}">
+                        <span class="vd-plan-option-body">
+                            <span class="vd-cell-title" th:text="${p.name}">Plan</span>
+                            <span class="vd-cell-sub"><code th:text="${p.code} + ' v' + ${p.version}">CODE v1</code>
+                                <span class="vd-pill vd-tone-primary ms-1" th:if="${p.custom}">Custom</span>
+                                <span class="vd-pill vd-tone-neutral ms-1" th:if="${mode == 'change' and p.id == d.planId}">Current</span></span>
+                            <span th:text="${vh.money(p.price, p.currency)} + ' ' + ${pv.per(p.cycle)} + ' + GST'">INR</span>
+                            <span class="vd-cell-sub" th:text="${p.trialDays > 0} ? ${p.trialDays} + '-day trial available' : 'No trial'">trial</span>
+                        </span>
+                    </label>
+                </div>
+                <p class="vd-cell-sub mt-1 mb-0">The billing period is the plan version's own. Draft, deprecated, archived and not-yet-effective versions are not offered.</p>
+            </fieldset>
+            <div class="row g-3">
+                <div class="col-12 col-md-6">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" name="trial" value="true" id="vd-trial" th:checked="${form.trial}">
+                        <label class="form-check-label" for="vd-trial">Start with the plan's trial</label>
+                    </div>
+                    <div class="vd-cell-sub">Only for plans with a trial period; otherwise the request is refused.</div>
+                    <div class="form-check mt-2">
+                        <input class="form-check-input" type="checkbox" name="autoRenew" value="true" id="vd-auto" th:checked="${form.autoRenew}">
+                        <label class="form-check-label" for="vd-auto">Auto-renew</label>
+                    </div>
+                    <div class="vd-cell-sub">Recorded on the subscription; renewals are not run automatically.</div>
+                </div>
+                <div class="col-12 col-md-6">
+                    <label class="form-label" for="vd-discount">Discount <span class="vd-cell-sub">(amount, optional)</span></label>
+                    <input class="form-control" id="vd-discount" name="discount" inputmode="decimal" pattern="[0-9]+(\.[0-9]{1,2})?"
+                           maxlength="15" placeholder="0.00" th:value="${form.discount}">
+                    <div class="invalid-feedback">Enter an amount with at most two decimals.</div>
+                    <label class="form-label mt-2" for="vd-discount-reason">Discount reason <span class="vd-cell-sub">(required with a discount)</span></label>
+                    <input class="form-control" id="vd-discount-reason" name="discountReason" maxlength="500" th:value="${form.discountReason}">
+                    <div class="vd-cell-sub">The discount is taken off before 18% GST and cannot exceed the price.</div>
+                </div>
+            </div>
+            <div class="vd-form-actions">
+                <a class="btn btn-outline-secondary" th:href="${mode == 'new'} ? @{/app/subscriptions} : @{/app/subscriptions/{id}(id=${d.id})}">Cancel</a>
+                <button type="submit" class="btn btn-outline-primary" data-action="review" data-loading-text="Calculating">Review price</button>
+            </div>
+        </form>
+    </section>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-sub-quote" th:if="${preview != null}" data-section="preview">
+        <h2 class="vd-card-title mb-2" id="vd-sub-quote" th:text="${mode == 'new'} ? '3. Review and confirm' : 'Review and confirm'">Review</h2>
+        <dl class="vd-dl vd-quote">
+            <div><dt>Plan version</dt><dd data-field="preview-plan" th:text="${preview.plan.name} + ' · ' + ${preview.plan.code} + ' v' + ${preview.plan.version}">Plan</dd></div>
+            <div><dt>Billing period</dt><dd th:text="${pv.cycle(preview.quote.cycle)}" data-field="preview-cycle">Monthly</dd></div>
+            <div><dt>Price</dt><dd th:text="${vh.money(preview.quote.planPrice, preview.quote.currency)}" data-field="preview-price">—</dd></div>
+            <div><dt>Discount</dt><dd><span th:text="${vh.money(preview.quote.discount, preview.quote.currency)}" data-field="preview-discount">—</span>
+                <span class="vd-cell-sub" th:if="${preview.quote.discountReason != null}" th:text="'· ' + ${preview.quote.discountReason}">reason</span></dd></div>
+            <div><dt>Taxable</dt><dd th:text="${vh.money(preview.quote.taxable, preview.quote.currency)}">—</dd></div>
+            <div><dt th:text="'GST (' + ${preview.quote.taxRatePercent()} + '%)'">GST</dt><dd th:text="${vh.money(preview.quote.tax, preview.quote.currency)}" data-field="preview-tax">—</dd></div>
+            <div><dt>Total</dt><dd class="vd-cell-title" th:text="${vh.money(preview.quote.total, preview.quote.currency)}" data-field="preview-total">—</dd></div>
+            <div><dt>Period</dt><dd th:text="${vh.date(preview.start)} + ' – ' + (${preview.end != null} ? ${vh.date(preview.end)} : 'no end date')" data-field="preview-period">—</dd></div>
+            <div th:if="${preview.trial}"><dt>Trial ends</dt><dd th:text="${vh.date(preview.trialEnd)}" data-field="preview-trial">—</dd></div>
+            <div><dt>Auto-renew</dt><dd th:text="${form.autoRenew} ? 'On' : 'Off'">Off</dd></div>
+        </dl>
+        <form id="vd-sub-confirm-form" method="post"
+              th:action="${mode == 'new'} ? @{/app/subscriptions} : @{/app/subscriptions/{id}/change-plan(id=${d.id})}">
+            <input type="hidden" name="schoolId" th:value="${context.school.id}" th:if="${mode == 'new'}">
+            <input type="hidden" name="school" th:value="${form.school}" th:if="${mode == 'new'}">
+            <input type="hidden" name="version" th:value="${d.version}" th:if="${mode == 'change'}">
+            <input type="hidden" name="plan" th:value="${form.plan}">
+            <input type="hidden" name="trial" value="true" th:if="${form.trial}">
+            <input type="hidden" name="autoRenew" value="true" th:if="${form.autoRenew}">
+            <input type="hidden" name="discount" th:value="${form.discount}">
+            <input type="hidden" name="discountReason" th:value="${form.discountReason}">
+            <div class="vd-form-actions">
+                <button type="button" class="btn btn-primary" data-vd-confirm="#vd-sub-confirm" data-action="confirm"
+                        th:text="${mode == 'new'} ? 'Create subscription' : 'Change plan'">Create subscription</button>
+            </div>
+        </form>
+    </section>
+
+    <!-- Outside the cards: an animated (transformed) ancestor would make the fixed-position dialog scroll away.
+         Its fields and submit button belong to #vd-sub-confirm-form through the form attribute. -->
+    <div class="modal fade" id="vd-sub-confirm" tabindex="-1" aria-labelledby="vd-sub-confirm-t" aria-hidden="true" th:if="${preview != null}">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-sub-confirm-t"
+                        th:text="${mode == 'new'} ? 'Create this subscription?' : 'Change the plan?'">Confirm</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body">
+                    <p th:if="${mode == 'new'}" th:text="${context.school.name} + ' is subscribed to ' + ${preview.plan.code} + ' v' + ${preview.plan.version} + ' at ' + ${vh.money(preview.quote.total, preview.quote.currency)} + ' including GST' + (${preview.trial} ? ', starting with a trial.' : '.')">Text</p>
+                    <th:block th:if="${mode == 'change'}">
+                        <p th:text="${d.code} + ' is cancelled and ' + ${context.school.name} + ' is subscribed to ' + ${preview.plan.code} + ' v' + ${preview.plan.version} + ' at ' + ${vh.money(preview.quote.total, preview.quote.currency)} + ' including GST. No proration or refund is made.'">Text</p>
+                        <label class="form-label" for="vd-change-reason">Reason</label>
+                        <textarea class="form-control" id="vd-change-reason" name="reason" rows="2" maxlength="500" required form="vd-sub-confirm-form" th:text="${changeReason}"></textarea>
+                    </th:block>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Back</button>
+                    <button type="submit" class="btn btn-primary" form="vd-sub-confirm-form" data-loading-text="Saving" data-action="submit"
+                            th:text="${mode == 'new'} ? 'Create subscription' : 'Change plan'">Confirm</button></div>
+            </div>
+        </div>
+    </div>
+</main>
+</body>
+</html>

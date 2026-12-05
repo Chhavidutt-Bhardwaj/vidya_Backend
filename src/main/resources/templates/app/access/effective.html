@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Effective access (/app/access/users/{code}/effective): EffectiveAccessService#explain, the same evaluation
+  that authorizes requests, with the source of every permission. Read-only.
+-->
+<main class="vd-content vd-access">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad vd-school-head" aria-label="Summary">
+        <div class="vd-school-head-main">
+            <code class="vd-code" th:text="${x.user.userCode}">CODE</code>
+            <span class="vd-pill vd-tone-primary" th:text="${uv.accountType(x.user.accountType)}">Type</span>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${uv.tone(x.user.status)}" th:text="${uv.status(x.user.status)}">Active</span>
+            <span class="vd-pill vd-tone-primary" th:if="${x.explanation.access.superUser}" data-field="super-user">Super user: all permissions</span>
+        </div>
+        <div class="vd-school-actions">
+            <a class="btn btn-sm btn-outline-secondary" th:href="@{/app/access/users/{c}(c=${x.user.userCode})}">Roles and overrides</a>
+        </div>
+        <p class="vd-cell-sub mb-0 w-100">
+            <span th:text="${allowedCount} + ' permission(s) allowed'" data-field="allowed-count">0</span>
+            <span th:text="' · ' + ${removedCount} + ' considered but not allowed'">0</span>
+            <span th:text="' · evaluated ' + ${vh.dateTime(x.explanation.access.resolvedAt)}">when</span>
+        </p>
+    </section>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-eff-roles">
+        <h2 class="vd-card-title mb-2" id="vd-eff-roles">Roles considered</h2>
+        <div class="table-responsive">
+            <table class="table vd-table align-middle mb-0">
+                <thead><tr><th scope="col">Role</th><th scope="col">Source</th><th scope="col">Scope</th><th scope="col">Counted</th></tr></thead>
+                <tbody>
+                <tr th:each="r : ${x.explanation.roles}" th:data-role="${r.code}">
+                    <td><span class="vd-cell-title" th:text="${r.name}">Role</span>
+                        <div class="vd-cell-sub"><code th:text="${r.code}">CODE</code>
+                            <span th:if="${r.superUser}" class="vd-pill vd-tone-primary ms-1">All permissions</span></div></td>
+                    <td th:text="${av.via(r.via)}">Source</td>
+                    <td th:text="${av.scope(r.scope)}">Scope</td>
+                    <td><span class="vd-pill" th:classappend="${r.counted} ? 'vd-tone-success' : 'vd-tone-warning'" th:text="${r.counted} ? 'Yes' : 'No'">Yes</span>
+                        <div class="vd-cell-sub" th:if="${r.ignoredReason != null}" th:text="${r.ignoredReason}">why</div>
+                        <div class="vd-cell-sub" th:if="${r.validUntil != null}" th:text="'Until ' + ${vh.dateTime(r.validUntil)}">until</div></td>
+                </tr>
+                </tbody>
+            </table>
+        </div>
+    </section>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-eff-perms">
+        <div class="vd-card-head vd-card-head-row"><h2 class="vd-card-title" id="vd-eff-perms">Permissions</h2></div>
+        <form class="vd-filters" method="get" th:action="@{/app/access/users/{c}/effective(c=${x.user.userCode})}" role="search" aria-label="Filter permissions">
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100" placeholder="Permission code or name" th:value="${q}" autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-show">Show</label>
+                <select id="vd-show" name="show" class="form-select">
+                    <option value="all" th:selected="${show == 'all'}">All considered</option>
+                    <option value="allowed" th:selected="${show == 'allowed'}">Allowed</option>
+                    <option value="removed" th:selected="${show == 'removed'}">Not allowed</option>
+                </select>
+            </div>
+            <div class="vd-filter-actions"><button type="submit" class="btn btn-primary">Apply</button></div>
+        </form>
+        <th:block th:if="${byModule.isEmpty()}"><div th:replace="~{fragments/states :: empty('No permissions match.')}"></div></th:block>
+        <div class="table-responsive" th:unless="${byModule.isEmpty()}">
+            <table class="table vd-table align-middle mb-0">
+                <caption class="visually-hidden">Effective permissions</caption>
+                <thead><tr><th scope="col">Permission</th><th scope="col">Comes from</th><th scope="col">Result</th></tr></thead>
+                <th:block th:each="m : ${byModule}">
+                    <tbody th:data-module="${m.key}">
+                    <tr class="vd-group-row"><th scope="colgroup" colspan="3" th:text="${av.module(m.key)}">Module</th></tr>
+                    <tr th:each="l : ${m.value}" th:data-permission="${l.code}" th:data-outcome="${l.outcome}">
+                        <td><code th:text="${l.code}">CODE</code><div class="vd-cell-sub" th:text="${l.name}">Name</div></td>
+                        <td class="vd-cell-sub">
+                            <div th:if="${l.fromSuperUser}">Super-user role (all permissions)</div>
+                            <div th:unless="${l.fromRoles.isEmpty()}" th:text="'Roles: ' + ${#strings.listJoin(l.fromRoles, ', ')}">Roles</div>
+                            <div th:if="${l.granted}">Grant override</div>
+                            <div th:if="${l.denied}">Deny override</div>
+                        </td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${av.outcomeTone(l.outcome)}" th:text="${av.outcome(l.outcome)}">Allowed</span></td>
+                    </tr>
+                    </tbody>
+                </th:block>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

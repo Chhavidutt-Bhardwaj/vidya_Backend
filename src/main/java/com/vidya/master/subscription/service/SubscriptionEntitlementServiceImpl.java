@@ -45,8 +45,6 @@ import java.util.stream.Collectors;
 @Transactional(transactionManager = "masterTransactionManager")
 public class SubscriptionEntitlementServiceImpl implements SubscriptionEntitlementService {
 
-    private static final BigDecimal GST_RATE = new BigDecimal("0.18");
-
     private final SchoolRepository schoolRepository;
     private final SchoolSubscriptionRepository schoolSubscriptionRepository;
     private final SubscriptionFeatureRepository subscriptionFeatureRepository;
@@ -55,6 +53,10 @@ public class SubscriptionEntitlementServiceImpl implements SubscriptionEntitleme
     /** Optional so unit tests can build the service without it; evicts cached permissions on override changes. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
+    /** Plan versions priced by the quote calculator. Field-injected so the constructor used by unit tests is unchanged. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.vidya.master.subscription.repository.SubscriptionPlanRepository planRepository;
 
     private void publishAccessChange(String reason) {
         if (eventPublisher != null) {
@@ -95,7 +97,11 @@ public class SubscriptionEntitlementServiceImpl implements SubscriptionEntitleme
             boolean isEnabled = false;
             Integer limit = null;
 
-            if (overrideMap.containsKey(feat.getFeatureCode())) {
+            // Features are granted only while the school has a TRIAL or ACTIVE subscription: a SUSPENDED (or
+            // unpaid, cancelled, expired or missing) subscription grants nothing, and an override cannot bypass that.
+            if (activeSub == null) {
+                isEnabled = false;
+            } else if (overrideMap.containsKey(feat.getFeatureCode())) {
                 SchoolSubscriptionFeatureOverride ovr = overrideMap.get(feat.getFeatureCode());
                 isEnabled = ovr.isEnabled();
                 limit = ovr.getCustomUsageLimit();
@@ -103,6 +109,10 @@ public class SubscriptionEntitlementServiceImpl implements SubscriptionEntitleme
                 SubscriptionPlanFeature pf = planFeatureMap.get(feat.getFeatureCode());
                 isEnabled = pf.isIncluded();
                 limit = pf.getUsageLimit();
+            }
+            // An INACTIVE catalogue feature is off for every school, whatever the plan or an override says.
+            if (feat.getStatus() != FeatureStatus.ACTIVE) {
+                isEnabled = false;
             }
 
             ModuleFeatureItemResponse item = new ModuleFeatureItemResponse(
@@ -160,15 +170,21 @@ public class SubscriptionEntitlementServiceImpl implements SubscriptionEntitleme
     @Override
     @Transactional(transactionManager = "masterTransactionManager", readOnly = true)
     public boolean isFeatureEnabled(UUID schoolId, String featureCode) {
+        // An INACTIVE (or unknown) catalogue feature is off for every school, whatever the plan or an override says.
+        Optional<SubscriptionFeature> catalogFeature = subscriptionFeatureRepository.findByFeatureCode(featureCode.trim().toUpperCase());
+        if (catalogFeature.isEmpty() || catalogFeature.get().getStatus() != FeatureStatus.ACTIVE) {
+            return false;
+        }
+        // Only a TRIAL or ACTIVE subscription grants features; overrides refine it and never replace it (a
+        // SUSPENDED subscription grants nothing, whatever the school's overrides say).
+        List<SchoolSubscription> activeSubs = schoolSubscriptionRepository.findActiveSubscriptionsBySchoolId(schoolId);
+        if (activeSubs.isEmpty()) {
+            return false;
+        }
         Optional<SchoolSubscriptionFeatureOverride> override =
                 overrideRepository.findBySchoolIdAndFeatureCode(schoolId, featureCode.trim().toUpperCase());
         if (override.isPresent()) {
             return override.get().isEnabled();
-        }
-
-        List<SchoolSubscription> activeSubs = schoolSubscriptionRepository.findActiveSubscriptionsBySchoolId(schoolId);
-        if (activeSubs.isEmpty()) {
-            return false;
         }
 
         SubscriptionPlan plan = activeSubs.get(0).getPlan();
@@ -192,7 +208,11 @@ public class SubscriptionEntitlementServiceImpl implements SubscriptionEntitleme
         java.util.Set<String> enabled = new java.util.HashSet<>();
 
         List<SchoolSubscription> activeSubs = schoolSubscriptionRepository.findActiveSubscriptionsBySchoolId(schoolId);
-        if (!activeSubs.isEmpty() && activeSubs.get(0).getPlan() != null && activeSubs.get(0).getPlan().getFeatures() != null) {
+        if (activeSubs.isEmpty()) {
+            // No TRIAL or ACTIVE subscription (e.g. SUSPENDED): nothing is granted, overrides included.
+            return java.util.Set.of();
+        }
+        if (activeSubs.get(0).getPlan() != null && activeSubs.get(0).getPlan().getFeatures() != null) {
             for (SubscriptionPlanFeature pf : activeSubs.get(0).getPlan().getFeatures()) {
                 if (pf.isIncluded() && pf.getFeature() != null) {
                     enabled.add(pf.getFeature().getFeatureCode().toUpperCase());
@@ -242,6 +262,16 @@ public class SubscriptionEntitlementServiceImpl implements SubscriptionEntitleme
         String code = request.featureCode().trim().toUpperCase();
         SubscriptionFeature feature = subscriptionFeatureRepository.findByFeatureCode(code)
                 .orElseThrow(() -> new ResourceNotFoundException("SubscriptionFeature", code));
+        if (request.isEnabled() && feature.getStatus() != FeatureStatus.ACTIVE) {
+            throw new com.vidya.common.exception.BusinessException("FEATURE_OVERRIDE",
+                    code + " is inactive in the catalogue; an override cannot enable it.");
+        }
+        if (request.customUsageLimit() != null && request.customUsageLimit() < 1) {
+            throw new com.vidya.common.exception.BusinessException("FEATURE_OVERRIDE", "A usage limit must be at least 1.");
+        }
+        if (request.addonPrice() != null && request.addonPrice().signum() < 0) {
+            throw new com.vidya.common.exception.BusinessException("FEATURE_OVERRIDE", "The add-on price cannot be negative.");
+        }
 
         List<SchoolSubscription> activeSubs = schoolSubscriptionRepository.findActiveSubscriptionsBySchoolId(schoolId);
         SchoolSubscription activeSub = activeSubs.isEmpty() ? null : activeSubs.get(0);
@@ -272,101 +302,55 @@ public class SubscriptionEntitlementServiceImpl implements SubscriptionEntitleme
         publishAccessChange("Feature override reset " + featureCode + " for school " + schoolId);
     }
 
+    /**
+     * Prices a plan version with {@link SubscriptionPricing}, the calculation subscription creation uses, so the quote
+     * equals the subscription. A tier alone has no price: {@code planId} is required. Only ACTIVE standard plans in
+     * effect are quoted here; custom plans are quoted for platform users on the subscription pages.
+     */
     @Override
     @Transactional(transactionManager = "masterTransactionManager", readOnly = true)
     public CalculatePlanQuoteResponse calculatePlanQuote(CalculatePlanQuoteRequest request) {
-        PlanTier tier = request.tier() != null ? request.tier() : PlanTier.CUSTOM;
-        BillingCycle cycle = request.billingCycle();
-
-        BigDecimal tierBasePriceMonthly = switch (tier) {
-            case FREE -> BigDecimal.ZERO;
-            case STARTER, TIER_1 -> new BigDecimal("1999.00");
-            case PRO, TIER_2 -> new BigDecimal("4999.00");
-            case MAX, TIER_3 -> new BigDecimal("9999.00");
-            case CUSTOM -> BigDecimal.ZERO;
-        };
-
-        // Billing cycle multiplier: Annual offers 2 months discount (x10 instead of x12)
-        BigDecimal cycleMultiplier = switch (cycle) {
-            case MONTHLY -> BigDecimal.ONE;
-            case QUARTERLY -> new BigDecimal("3.00");
-            case ANNUAL -> new BigDecimal("10.00");
-            case ONE_TIME -> BigDecimal.ONE;
-        };
-
-        BigDecimal basePrice = tierBasePriceMonthly.multiply(cycleMultiplier).setScale(2, RoundingMode.HALF_UP);
-        List<QuoteItemBreakdown> items = new ArrayList<>();
-
-        if (basePrice.compareTo(BigDecimal.ZERO) > 0) {
-            items.add(new QuoteItemBreakdown(
-                    tier.name(),
-                    tier.name() + " Package Base Fee",
-                    "BASE_PLAN",
-                    basePrice,
-                    "Base price for " + cycle.name() + " cycle"
-            ));
+        if (request.planId() == null) {
+            throw new com.vidya.common.exception.BusinessException("QUOTE_PLAN_REQUIRED",
+                    "planId is required: quotes are priced from a published plan version, and a tier alone has no price.");
         }
-
-        // Add-ons / Selected Modular Features
-        BigDecimal addonsTotal = BigDecimal.ZERO;
-        if (request.selectedFeatureCodes() != null && !request.selectedFeatureCodes().isEmpty()) {
-            for (String fCode : request.selectedFeatureCodes()) {
-                Optional<SubscriptionFeature> featOpt = subscriptionFeatureRepository.findByFeatureCode(fCode.trim().toUpperCase());
-                if (featOpt.isPresent()) {
-                    SubscriptionFeature f = featOpt.get();
-                    BigDecimal featureCyclePrice = f.getBasePrice().multiply(cycleMultiplier).setScale(2, RoundingMode.HALF_UP);
-                    addonsTotal = addonsTotal.add(featureCyclePrice);
-                    items.add(new QuoteItemBreakdown(
-                            f.getFeatureCode(),
-                            f.getName(),
-                            "ADDON_FEATURE",
-                            featureCyclePrice,
-                            f.getParentModuleCode() + " / " + f.getSubCategory()
-                    ));
-                }
-            }
+        // A subscription cannot carry purchased add-ons yet, so a quote must not contain any (it would not match).
+        if (request.selectedFeatureCodes() != null && request.selectedFeatureCodes().stream().anyMatch(c -> c != null && !c.isBlank())) {
+            throw new com.vidya.common.exception.BusinessException("ADDONS_NOT_SUPPORTED",
+                    "Add-ons cannot be quoted: subscriptions cannot record purchased add-ons yet, so the quote would not match "
+                            + "the subscription. Remove selectedFeatureCodes.");
         }
-
-        // Volume scaling (e.g. if students > 500, nominal scaling per 100 students)
-        if (request.studentCount() != null && request.studentCount() > 500) {
-            int extraBlocks = (request.studentCount() - 500) / 100;
-            BigDecimal volumeCharge = new BigDecimal(extraBlocks * 150).multiply(cycleMultiplier);
-            if (volumeCharge.compareTo(BigDecimal.ZERO) > 0) {
-                addonsTotal = addonsTotal.add(volumeCharge);
-                items.add(new QuoteItemBreakdown(
-                        "STUDENT_CAPACITY_BLOCKS",
-                        "Additional Student Capacity (" + (extraBlocks * 100) + " seats)",
-                        "CAPACITY_ADDON",
-                        volumeCharge,
-                        "₹150/100 students per month"
-                ));
-            }
+        if (request.discountPercentage() != null && request.discountPercentage().signum() != 0) {
+            throw new com.vidya.common.exception.BusinessException("SUBSCRIPTION_PRICING",
+                    "Percentage discounts are not supported; send discountAmount with discountReason.");
         }
+        SubscriptionPlan plan = planRepository == null ? null : planRepository.findById(request.planId()).orElse(null);
+        if (plan == null) {
+            throw new ResourceNotFoundException("SubscriptionPlan", request.planId());
+        }
+        if (plan.isCustom()) {
+            throw new com.vidya.common.exception.BusinessException("SUBSCRIPTION_ELIGIBILITY",
+                    "Custom plans are quoted on the platform subscription pages.");
+        }
+        SubscriptionRules.requireSubscribable(plan, null, request.billingCycle(), java.time.LocalDate.now());
+        SubscriptionPricing.Quote quote = SubscriptionPricing.price(plan, request.discountAmount(), request.discountReason());
+        return toQuoteResponse(plan, quote);
+    }
 
-        BigDecimal grossAmount = basePrice.add(addonsTotal);
-
-        // Discount
-        BigDecimal discRate = request.discountPercentage() != null ? request.discountPercentage() : BigDecimal.ZERO;
-        BigDecimal discountAmount = grossAmount.multiply(discRate.divide(new BigDecimal("100"), 4, RoundingMode.HALF_UP))
-                .setScale(2, RoundingMode.HALF_UP);
-
-        BigDecimal taxableAmount = grossAmount.subtract(discountAmount).max(BigDecimal.ZERO);
-        BigDecimal taxAmount = taxableAmount.multiply(GST_RATE).setScale(2, RoundingMode.HALF_UP);
-        BigDecimal netPayable = taxableAmount.add(taxAmount).setScale(2, RoundingMode.HALF_UP);
-
+    /** The quote response (unchanged structure) for a priced plan version. */
+    public static CalculatePlanQuoteResponse toQuoteResponse(SubscriptionPlan plan, SubscriptionPricing.Quote quote) {
         return new CalculatePlanQuoteResponse(
-                tier,
-                cycle,
-                basePrice,
-                addonsTotal,
-                grossAmount,
-                discountAmount,
-                taxableAmount,
-                GST_RATE.multiply(new BigDecimal("100")),
-                taxAmount,
-                netPayable,
-                items
-        );
+                plan.getTier(),
+                quote.cycle(),
+                quote.planPrice(),
+                quote.addonsTotal(),
+                quote.subtotal(),
+                quote.discount(),
+                quote.taxable(),
+                quote.taxRatePercent(),
+                quote.tax(),
+                quote.total(),
+                quote.lines().stream().map(l -> new QuoteItemBreakdown(l.code(), l.name(), l.kind(), l.amount(), l.rule())).toList());
     }
 
     @Override

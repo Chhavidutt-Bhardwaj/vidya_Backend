@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Payment page (/app/payments/{id}). ${d}: PaymentManagementViews.Detail. ${actions}: PaymentWebController.Actions.
+  The only forms are the three operations (confirm received, cancel, refund in full): CSRF-protected POSTs that carry the
+  status shown here (expectedStatus) and are checked again on the server. The stored provider callback, idempotency key,
+  staff notes, offline refund reference and audit client IP / correlation id are not part of the view and cannot be
+  shown; a manual payment's confirmer is shown by name only.
+-->
+<main class="vd-content vd-access vd-plans vd-subs vd-payments">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-card vd-card-pad vd-school-head" aria-label="Payment summary">
+        <div class="vd-school-head-main">
+            <code class="vd-code" th:text="${d.transactionCode}" data-field="code">TXN</code>
+            <span class="vd-pill" th:classappend="'vd-tone-' + ${sv.paymentTone(d.status)}" th:text="${vh.label(d.status)}" data-field="status">Status</span>
+            <span class="vd-pill vd-tone-warning" th:if="${d.simulated}" data-field="simulated">Simulated</span>
+        </div>
+        <div class="vd-plan-price mb-0" data-field="amount"><span th:text="${vh.money(d.amount, d.currency)}">INR 0.00</span></div>
+        <p class="vd-cell-sub mb-0 w-100">
+            <span th:text="${d.school.name}">School</span>
+            <code class="ms-1" th:if="${d.school.code != null}" th:text="${d.school.code}">CODE</code>
+            <a class="ms-2" th:if="${d.school.code != null}" th:href="@{/app/schools/{c}(c=${d.school.code})}" data-action="open-school">Open school</a>
+        </p>
+        <div class="vd-school-actions w-100" th:if="${actions.any()}" data-section="payment-actions">
+            <button type="button" class="btn btn-sm btn-primary" th:if="${actions.confirm}" data-bs-toggle="modal"
+                    data-bs-target="#vd-pay-confirm" data-action="confirm">Confirm payment received</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" th:if="${actions.cancel}" data-bs-toggle="modal"
+                    data-bs-target="#vd-pay-cancel" data-action="cancel">Cancel payment</button>
+            <button type="button" class="btn btn-sm btn-outline-danger" th:if="${actions.refund}" data-bs-toggle="modal"
+                    data-bs-target="#vd-pay-refund" data-action="refund">Refund in full</button>
+        </div>
+    </section>
+
+    <div class="vd-alert vd-alert-warning" role="note" th:if="${d.simulated}" data-field="simulated-note">
+        This payment comes from a <strong>simulated</strong> gateway. It is a test record and does not mean that money was received.
+    </div>
+    <div class="vd-notice vd-notice-warning" th:if="${d.failureReason != null}" data-field="failure-reason"
+         th:text="'Failure reason: ' + ${d.failureReason}">Failure reason</div>
+
+    <div class="row g-3">
+        <section class="col-12 col-xl-6" aria-labelledby="vd-pay-details">
+            <div class="vd-card vd-card-pad h-100">
+                <h2 class="vd-card-title mb-3" id="vd-pay-details">Payment</h2>
+                <dl class="vd-dl">
+                    <div><dt>Transaction code</dt><dd><code th:text="${d.transactionCode}">TXN</code></dd></div>
+                    <div><dt>Status</dt><dd th:text="${vh.label(d.status)}">Status</dd></div>
+                    <div><dt>Amount</dt><dd th:text="${vh.money(d.amount, d.currency)}">INR 0.00</dd></div>
+                    <div><dt>Provider</dt><dd><span th:text="${vh.label(d.provider)}" data-field="provider">Manual</span>
+                        <span class="vd-cell-sub" th:if="${d.simulated}">(simulated)</span></dd></div>
+                    <div><dt>Method</dt><dd th:text="${vh.label(d.method)}" data-field="method">—</dd></div>
+                    <div><dt>Provider order id</dt><dd><code class="text-break" th:if="${d.providerOrderId != null}" th:text="${d.providerOrderId}" data-field="provider-order">ORDER</code>
+                        <span th:unless="${d.providerOrderId != null}">—</span></dd></div>
+                    <div><dt th:text="${d.manual()} ? 'Reference' : 'Provider payment id'">Provider payment id</dt>
+                        <dd><code class="text-break" th:if="${d.providerTransactionId != null}" th:text="${d.providerTransactionId}" data-field="provider-reference">REF</code>
+                            <span th:unless="${d.providerTransactionId != null}">—</span></dd></div>
+                    <div th:if="${d.manual()}"><dt>Confirmed by</dt><dd th:text="${d.confirmedByName ?: '—'}" data-field="confirmed-by">—</dd></div>
+                    <div><dt>Initiated</dt><dd th:text="${vh.dateTime(d.initiatedAt)}" data-field="initiated">—</dd></div>
+                    <div><dt>Completed</dt><dd th:text="${vh.dateTime(d.completedAt)}" data-field="completed">—</dd></div>
+                    <div><dt>Created</dt><dd th:text="${vh.dateTime(d.createdAt)}">—</dd></div>
+                    <div><dt>Last updated</dt><dd th:text="${vh.dateTime(d.updatedAt)}" data-field="updated">—</dd></div>
+                </dl>
+            </div>
+        </section>
+
+        <section class="col-12 col-xl-6" aria-labelledby="vd-pay-links">
+            <div class="vd-card vd-card-pad h-100">
+                <h2 class="vd-card-title mb-3" id="vd-pay-links">School and links</h2>
+                <dl class="vd-dl">
+                    <div><dt>School</dt><dd>
+                        <a th:if="${d.school.code != null}" th:href="@{/app/schools/{c}(c=${d.school.code})}" th:text="${d.school.name}" data-field="school-link">School</a>
+                        <span th:unless="${d.school.code != null}" th:text="${d.school.name}">Unknown school</span>
+                        <div class="vd-cell-sub" th:if="${d.school.status != null}" th:text="${vh.label(d.school.status)}">Active</div></dd></div>
+                    <div><dt>Subscription</dt><dd>
+                        <th:block th:if="${d.subscription != null}">
+                            <a th:if="${d.subscription.code != null}" th:href="@{/app/subscriptions/{id}(id=${d.subscription.id})}" th:text="${d.subscription.code}" data-field="subscription-link">SUB</a>
+                            <span th:unless="${d.subscription.code != null}">Linked subscription not found</span>
+                            <div class="vd-cell-sub" th:if="${d.subscription.code != null}"
+                                 th:text="${d.subscription.planCode} + ' v' + ${d.subscription.planVersion} + ' · ' + ${vh.label(d.subscription.status)} + ' · ' + ${vh.money(d.subscription.finalAmount, d.subscription.currency)}">plan</div>
+                        </th:block>
+                        <span th:if="${d.subscription == null}" data-field="no-subscription">Not linked</span></dd></div>
+                    <div><dt>Onboarding application</dt><dd>
+                        <th:block th:if="${d.onboarding != null}">
+                            <a th:if="${d.onboarding.code != null}" th:href="@{/app/onboarding/{c}(c=${d.onboarding.code})}" th:text="${d.onboarding.code}" data-field="onboarding-link">ONB</a>
+                            <span th:unless="${d.onboarding.code != null}">Linked application not found</span>
+                            <div class="vd-cell-sub" th:if="${d.onboarding.status != null}" th:text="${vh.label(d.onboarding.status)}">status</div>
+                        </th:block>
+                        <span th:if="${d.onboarding == null}" data-field="no-onboarding">Not linked</span></dd></div>
+                </dl>
+            </div>
+        </section>
+    </div>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-pay-history">
+        <h2 class="vd-card-title mb-2" id="vd-pay-history">History</h2>
+        <th:block th:if="${d.history.isEmpty()}">
+            <div th:replace="~{fragments/states :: empty('No history recorded for this payment. Payments created before change tracking was added have no history.')}"></div>
+        </th:block>
+        <ul class="vd-activity" th:unless="${d.history.isEmpty()}" data-section="payment-history">
+            <li th:each="e : ${d.history}">
+                <span class="vd-activity-dot" aria-hidden="true"></span>
+                <div class="vd-activity-body">
+                    <div><span class="vd-cell-title" th:text="${e.action}">Changed</span>
+                        <span class="vd-cell-sub" th:text="'· ' + ${e.actorName}" data-field="actor">· Actor</span></div>
+                    <div class="vd-cell-sub" th:if="${e.toStatus != null}"
+                         th:text="'Status: ' + (${e.fromStatus != null} ? ${vh.label(e.fromStatus)} + ' → ' : '') + ${vh.label(e.toStatus)}">Status</div>
+                    <div class="vd-cell-sub" th:if="${e.source != null}" th:text="'Source: ' + ${e.source}">Source</div>
+                    <div class="vd-cell-sub" th:if="${e.reason != null}" th:text="'Reason: ' + ${e.reason}">Reason</div>
+                    <div class="vd-cell-sub" th:if="${e.refundId != null}" data-field="refund-id">Refund id <code th:text="${e.refundId}">RFND</code></div>
+                </div>
+                <time class="vd-activity-time" th:datetime="${e.at}" th:text="${vh.dateTime(e.at)}">When</time>
+            </li>
+        </ul>
+    </section>
+
+    <!-- ============================ Operations (dialogs) ============================ -->
+    <!-- Confirm payment received -->
+    <div class="modal fade" tabindex="-1" id="vd-pay-confirm" aria-labelledby="vd-pay-confirm-t" aria-hidden="true" th:if="${actions.confirm}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/payments/{id}/confirm(id=${d.id})}" novalidate data-vd-validate data-form="confirm">
+                <input type="hidden" name="expectedStatus" th:value="${d.status.name()}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-pay-confirm-t">Confirm payment received?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body text-wrap">
+                    <dl class="vd-dl mb-3">
+                        <div><dt>Amount</dt><dd th:text="${vh.money(d.amount, d.currency)}">INR 0.00</dd></div>
+                        <div th:if="${d.subscription != null and d.subscription.code != null}"><dt>Subscription</dt>
+                            <dd th:text="${d.subscription.code} + ' · ' + ${d.subscription.planCode} + ' v' + ${d.subscription.planVersion}">SUB</dd></div>
+                        <div><dt>School</dt><dd th:text="${d.school.name}">School</dd></div>
+                    </dl>
+                    <p>Only confirm once the money is in the account. The confirmation is recorded under your name.</p>
+                    <div class="vd-notice vd-notice-warning mb-3" th:if="${d.onboarding != null}" data-field="confirm-onboarding-note"
+                         th:text="'Onboarding application ' + ${d.onboarding.code ?: ''} + ' will move to payment completed and be ready for approval.'">Application note</div>
+                    <label class="form-label" for="vd-pc-method">Payment method (required)</label>
+                    <select class="form-select" id="vd-pc-method" name="method" required>
+                        <option value="">Choose a method</option>
+                        <option th:each="m : ${paymentMethods}" th:value="${m.name()}" th:text="${vh.label(m)}">NEFT</option>
+                    </select>
+                    <div class="invalid-feedback">Choose a method.</div>
+                    <label class="form-label mt-3" for="vd-pc-ref">Bank reference / UTR / cheque no. (required)</label>
+                    <input class="form-control" id="vd-pc-ref" name="reference" th:maxlength="${limits.reference}" maxlength="100" required autocomplete="off">
+                    <div class="invalid-feedback">Enter the reference.</div>
+                    <label class="form-label mt-3" for="vd-pc-notes">Notes (optional)</label>
+                    <textarea class="form-control" id="vd-pc-notes" name="notes" rows="2" th:maxlength="${limits.notes}" maxlength="1000"></textarea>
+                    <div class="form-text">Notes are kept with the payment for the platform team and are not shown on this page.</div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-primary" data-loading-text="Recording">Confirm received</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Cancel payment -->
+    <div class="modal fade" tabindex="-1" id="vd-pay-cancel" aria-labelledby="vd-pay-cancel-t" aria-hidden="true" th:if="${actions.cancel}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/payments/{id}/cancel(id=${d.id})}" novalidate data-vd-validate data-form="cancel">
+                <input type="hidden" name="expectedStatus" th:value="${d.status.name()}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-pay-cancel-t">Cancel this payment?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body text-wrap">
+                    <p th:text="'Payment ' + ${d.transactionCode} + ' for ' + ${vh.money(d.amount, d.currency)} + ' will be closed as cancelled. It cannot be reopened.'">Payment will be cancelled.</p>
+                    <div class="vd-notice vd-notice-warning mb-3" th:if="${d.simulated}" data-field="cancel-gateway-note"
+                         th:text="'Gateway payments can be cancelled only when they are at least ' + ${limits.gatewayHours} + ' hours old, still initiated, and the gateway has reported no payment for them. If the gateway reports a payment after the cancellation, it is not applied: it is recorded in the history and must be reconciled with the gateway.'">Gateway note</div>
+                    <div class="vd-notice mb-3" th:if="${d.onboarding != null}" data-field="cancel-onboarding-note">
+                        If this is the application's last open payment, the application returns to plan selected and a new
+                        payment can be requested. Its plan and subscription are kept.
+                    </div>
+                    <label class="form-label" for="vd-pcan-reason">Reason (required)</label>
+                    <textarea class="form-control" id="vd-pcan-reason" name="reason" rows="3" th:maxlength="${limits.reason}" maxlength="500" required></textarea>
+                    <div class="invalid-feedback">Please give a reason.</div>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-danger" data-loading-text="Cancelling">Cancel payment</button></div>
+            </form>
+        </div>
+    </div>
+    <!-- Refund in full -->
+    <div class="modal fade" tabindex="-1" id="vd-pay-refund" aria-labelledby="vd-pay-refund-t" aria-hidden="true" th:if="${actions.refund}">
+        <div class="modal-dialog modal-dialog-centered">
+            <form class="modal-content" method="post" th:action="@{/app/payments/{id}/refund(id=${d.id})}" novalidate data-vd-validate data-form="refund">
+                <input type="hidden" name="expectedStatus" th:value="${d.status.name()}">
+                <div class="modal-header"><h2 class="modal-title fs-5" id="vd-pay-refund-t">Refund this payment in full?</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button></div>
+                <div class="modal-body text-wrap">
+                    <label class="form-label" for="vd-pref-amount">Refund amount (the full payment; cannot be changed)</label>
+                    <input class="form-control mb-3" id="vd-pref-amount" type="text" readonly th:value="${vh.money(d.amount, d.currency)}" value="INR 0.00">
+                    <div class="vd-notice vd-notice-warning mb-3" th:if="${d.manual()}" data-field="refund-manual-note">
+                        Return the money to the school offline first. This only records that the refund was made.
+                    </div>
+                    <div class="vd-notice vd-notice-warning mb-3" th:if="${d.simulated}" data-field="refund-simulated-note">
+                        This gateway is simulated. The refund is recorded here only: the gateway is not contacted and no money is moved.
+                    </div>
+                    <div class="vd-notice mb-3" data-field="refund-links-note">
+                        Refunding does not change the subscription or the onboarding application.
+                    </div>
+                    <label class="form-label" for="vd-pref-reason">Reason (required)</label>
+                    <textarea class="form-control" id="vd-pref-reason" name="reason" rows="3" th:maxlength="${limits.reason}" maxlength="500" required></textarea>
+                    <div class="invalid-feedback">Please give a reason.</div>
+                    <th:block th:if="${d.manual()}">
+                        <label class="form-label mt-3" for="vd-pref-ref">Offline refund reference (optional, e.g. UTR of the return transfer)</label>
+                        <input class="form-control" id="vd-pref-ref" name="reference" th:maxlength="${limits.reference}" maxlength="100" autocomplete="off">
+                        <div class="form-text">Kept with the payment for the platform team; it is not shown on this page.</div>
+                    </th:block>
+                </div>
+                <div class="modal-footer"><button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Close</button>
+                    <button type="submit" class="btn btn-danger" data-loading-text="Recording refund">Refund in full</button></div>
+            </form>
+        </div>
+    </div>
+</main>
+</body>
+</html>

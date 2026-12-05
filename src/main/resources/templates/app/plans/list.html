@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Plan directory (/app/plans): every plan version; search, filters, sorting and paging run in the database.
+  Rows can be ticked for comparison (the checkboxes belong to the compare form below the table).
+-->
+<main class="vd-content vd-access vd-plans">
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <section class="vd-kpis" aria-label="Plan versions by status" th:if="${overview != null}" data-section="plan-counts">
+        <a class="vd-kpi" th:href="@{/app/plans}" data-kpi="ALL">
+            <div class="vd-kpi-label">All versions</div><div class="vd-kpi-value" th:text="${overview.total()}">0</div></a>
+        <a class="vd-kpi" th:each="s : ${statuses}" th:href="@{/app/plans(status=${s.name()})}" th:data-kpi="${s.name()}">
+            <div class="vd-kpi-label" th:text="${pv.status(s)}">Status</div>
+            <div class="vd-kpi-value" th:text="${overview.count(s)}">0</div></a>
+    </section>
+
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-plans-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-plans-title">Plan versions</h2>
+            <span class="vd-card-meta" th:if="${rows != null}"
+                  th:text="${rows.totalElements} + (${rows.totalElements == 1} ? ' version' : ' versions') + (${query.filtered()} ? ' match' : '')">0 versions</span>
+            <div class="ms-auto d-flex flex-wrap gap-2">
+                <a class="btn btn-outline-primary btn-sm" th:href="@{/app/plans/custom/new}" data-action="create-custom-plan">New custom plan</a>
+                <a class="btn btn-primary btn-sm" th:href="@{/app/plans/new}" data-action="create-plan">New plan</a>
+            </div>
+        </div>
+
+        <form class="vd-filters" method="get" th:action="@{/app/plans}" role="search" aria-label="Search and filter plans" data-vd-autosubmit>
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100"
+                       placeholder="Plan code or name" th:value="${query.q}" data-vd-focus autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-status">Status</label>
+                <select id="vd-status" name="status" class="form-select">
+                    <option value="">All statuses</option>
+                    <option th:each="s : ${statuses}" th:value="${s.name()}" th:text="${pv.status(s)}" th:selected="${query.filter('status') == s.name()}">Status</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-cycle">Billing period</label>
+                <select id="vd-cycle" name="cycle" class="form-select">
+                    <option value="">All billing periods</option>
+                    <option th:each="c : ${cycles}" th:value="${c.name()}" th:text="${pv.cycle(c)}" th:selected="${query.filter('cycle') == c.name()}">Monthly</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-tier">Tier</label>
+                <select id="vd-tier" name="tier" class="form-select">
+                    <option value="">All tiers</option>
+                    <option th:each="t : ${tiers}" th:value="${t.name()}" th:text="${vh.label(t)}" th:selected="${query.filter('tier') == t.name()}">Tier</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-kind">Kind</label>
+                <select id="vd-kind" name="kind" class="form-select">
+                    <option value="">Standard and custom</option>
+                    <option value="STANDARD" th:selected="${query.filter('kind') == 'STANDARD'}">Standard plans</option>
+                    <option value="CUSTOM" th:selected="${query.filter('kind') == 'CUSTOM'}">Custom school plans</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'" th:selected="${query.size() == n}">20</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort()}" th:unless="${query.sortDefault()}">
+            <input type="hidden" name="dir" th:value="${query.dir()}" th:unless="${query.sortDefault()}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary" data-loading-text="Searching">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/plans}" th:if="${query.filtered()}" data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}"><div th:replace="~{fragments/states :: error}"></div></th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty()}">
+                <div th:replace="~{fragments/states :: empty(${query.filtered()} ? 'No plan versions match these filters.' : 'No plans yet. Create the first one.')}"></div>
+            </th:block>
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="visually-hidden">Plan versions</caption>
+                    <thead><tr>
+                        <th scope="col" class="vd-check-cell"><span class="visually-hidden">Compare</span></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('code')}"><a class="vd-sort" th:href="@{${query.sortUrl('code')}}" th:classappend="${query.sort() == 'code'} ? 'is-sorted'">Plan</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('price')}"><a class="vd-sort" th:href="@{${query.sortUrl('price')}}" th:classappend="${query.sort() == 'price'} ? 'is-sorted'">Price</a></th>
+                        <th scope="col">Tier</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('status')}"><a class="vd-sort" th:href="@{${query.sortUrl('status')}}" th:classappend="${query.sort() == 'status'} ? 'is-sorted'">Status</a></th>
+                        <th scope="col" class="text-end">Features</th>
+                        <th scope="col" class="text-end">Subscriptions</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('updated')}"><a class="vd-sort" th:href="@{${query.sortUrl('updated')}}" th:classappend="${query.sort() == 'updated'} ? 'is-sorted'">Last changed</a></th>
+                    </tr></thead>
+                    <tbody>
+                    <tr th:each="r : ${rows.content}" th:data-plan="${r.code} + '-v' + ${r.version}" class="vd-row-link" th:data-href="@{/app/plans/{id}(id=${r.id})}">
+                        <td class="vd-check-cell">
+                            <input class="form-check-input" type="checkbox" name="ids" th:value="${r.id}" form="vd-compare"
+                                   th:id="'vd-cmp-' + ${r.id}" th:attr="aria-label='Compare ' + ${r.code} + ' version ' + ${r.version}">
+                        </td>
+                        <td><a class="vd-cell-title" th:href="@{/app/plans/{id}(id=${r.id})}" th:text="${r.name}">Plan</a>
+                            <div class="vd-cell-sub"><code th:text="${r.code}">CODE</code> · <span th:text="'v' + ${r.version}">v1</span>
+                                <span class="vd-pill vd-tone-primary ms-1" th:if="${r.custom}">Custom</span>
+                                <span th:if="${r.targetSchoolName != null}" th:text="' · ' + ${r.targetSchoolName}">· School</span></div></td>
+                        <td><span th:text="${vh.money(r.price, r.currency)}">INR 0.00</span>
+                            <div class="vd-cell-sub" th:text="${pv.per(r.cycle)} + (${r.trialDays > 0} ? ' · ' + ${r.trialDays} + '-day trial' : '')">per month</div></td>
+                        <td th:text="${vh.label(r.tier)}">Tier</td>
+                        <td><span class="vd-pill" th:classappend="'vd-tone-' + ${pv.statusTone(r.status)}" th:text="${pv.status(r.status)}" data-field="status">Active</span></td>
+                        <td class="text-end" th:text="${r.includedFeatures}">0</td>
+                        <td class="text-end"><span th:text="${r.subscriptions}">0</span>
+                            <div class="vd-cell-sub" th:if="${r.subscriptions > 0}" th:text="${r.subscriptionsInUse} + ' in use'">0 in use</div></td>
+                        <td class="vd-cell-sub" th:text="${vh.date(r.updatedAt)}">date</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        <form id="vd-compare" method="get" th:action="@{/app/plans/compare}" class="d-flex flex-wrap align-items-center gap-2 mt-3"
+              th:if="${rows != null and rows.content.size() > 1}" data-section="compare">
+            <button type="submit" class="btn btn-outline-primary btn-sm" data-action="compare">Compare selected</button>
+            <span class="vd-cell-sub" th:text="'Tick two to ' + ${maxCompare} + ' versions to see their terms and entitlements side by side.'">Tick versions</span>
+        </form>
+        <nav th:replace="~{app/access/pager :: pager(${rows}, ${query})}"></nav>
+    </section>
+</main>
+</body>
+</html>

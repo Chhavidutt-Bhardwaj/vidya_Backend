@@ -25,14 +25,19 @@ public class InitiatePaymentRequest {
     @NotNull(message = "School ID is required")
     private UUID schoolId;
 
+    /** Required: the payment is for this subscription, which must be the school's current one. */
     private UUID subscriptionId;
 
     private UUID onboardingId;
 
-    @NotNull(message = "Amount is required")
+    /**
+     * Optional and never trusted: the amount is taken from the subscription. When sent, it must equal the
+     * subscription's amount, otherwise the request is refused.
+     */
     @DecimalMin(value = "0.01", message = "Amount must be greater than zero")
     private BigDecimal amount;
 
+    /** Optional and never trusted: when sent, it must equal the subscription's currency. */
     private String currency;
 
     @NotNull(message = "Payment provider is required")

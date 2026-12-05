@@ -1,7 +1,6 @@
 package com.vidya.integration.onboarding;
 
 import com.jayway.jsonpath.JsonPath;
-import com.vidya.common.exception.TenantAccessDeniedException;
 import com.vidya.master.onboarding.entity.OnboardingActivity;
 import com.vidya.master.onboarding.entity.OnboardingStatus;
 import com.vidya.master.onboarding.entity.PerformerType;
@@ -56,7 +55,6 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -477,15 +475,12 @@ class OnboardingSecurityIntegrationTest {
         MvcResult own = perform(get("/api/v1/academic-years").header("X-Tenant-ID", tenantA.getTenantCode()), adminA);
         assertThat(own.getResponse().getStatus()).isEqualTo(200);
 
-        // The filter throws TenantAccessDeniedException (@ResponseStatus(FORBIDDEN) -> 403 in a servlet container);
-        // MockMvc surfaces the exception itself because there is no container error dispatch.
-        assertThatThrownBy(() -> perform(get("/api/v1/academic-years").header("X-Tenant-ID", tenantB.getTenantCode()), adminA))
-                .satisfies(t -> assertThat(t instanceof TenantAccessDeniedException
-                        || org.assertj.core.util.Throwables.getRootCause(t) instanceof TenantAccessDeniedException)
-                        .as("denied with TenantAccessDeniedException, got %s", t).isTrue());
-        assertThat(org.springframework.core.annotation.AnnotatedElementUtils.findMergedAnnotation(
-                TenantAccessDeniedException.class, org.springframework.web.bind.annotation.ResponseStatus.class).value())
-                .isEqualTo(org.springframework.http.HttpStatus.FORBIDDEN);
+        // The tenant filter answers the refusal itself: 403 with code TENANT_ACCESS_DENIED (same in MockMvc and
+        // in a servlet container; see TenantRefusalContainerIntegrationTest).
+        MvcResult other = perform(get("/api/v1/academic-years").header("X-Tenant-ID", tenantB.getTenantCode()), adminA);
+        assertThat(other.getResponse().getStatus()).isEqualTo(403);
+        assertThat(other.getResponse().getContentAsString()).contains("\"code\":\"TENANT_ACCESS_DENIED\"")
+                .doesNotContain(tenantB.getTenantCode());
 
         // Master-side records of the other school are also denied
         assertThat(status(get("/api/v1/onboarding/" + b + "/workflow-status"), adminA)).isEqualTo(403);

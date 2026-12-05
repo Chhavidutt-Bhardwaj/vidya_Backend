@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<!--
+  Shared error page. Used by error/403, 404, 500 and 4xx. It shows NO user data, exception message,
+  stack trace, SQL or session id; only a fixed explanation and, for 500, the request's correlation id
+  (${reference}) so support can find the error in the server log.
+  Rendered either by com.vidya.web.error.WebErrorAdvice or by Spring Boot's /error page.
+-->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" th:fragment="errorPage(code, heading, explanation, icon)">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" type="image/svg+xml" th:href="@{/assets/img/favicon.svg}">
+    <meta name="robots" content="noindex, nofollow">
+    <title th:text="${heading} + ' | Vidya'">Error | Vidya</title>
+    <link rel="stylesheet" th:href="@{/vendor/bootstrap-5.3.8/css/bootstrap.min.css}">
+    <link rel="stylesheet" th:href="@{/assets/css/vidya-app.css}">
+</head>
+<body class="vd-error-body">
+<main class="vd-error-page">
+    <div class="vd-card vd-error-card" th:data-status="${code}">
+        <a class="vd-brand" th:href="@{/app}">
+            <span class="vd-brand-mark" aria-hidden="true">V</span>
+            <span>Vidya</span>
+        </a>
+        <div class="vd-error-icon"><svg th:replace="~{fragments/icons :: icon(${icon})}"></svg></div>
+        <div class="vd-error-code" th:text="${code}">404</div>
+        <h1 class="vd-error-title" th:text="${heading}">Page not found</h1>
+        <p class="vd-error-text" th:text="${explanation}">Explanation</p>
+        <p class="vd-error-ref" th:if="${reference != null}">
+            Reference: <code th:text="${reference}">id</code>
+        </p>
+        <a class="btn btn-primary" th:href="@{/app}">Go to home</a>
+    </div>
+</main>
+</body>
+</html>

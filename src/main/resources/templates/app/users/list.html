@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Platform user directory (/app/users).
+  Data from com.vidya.web.app.users.UserWebController#list; every count is a database query.
+  Search, filters, sorting and paging are GET links and forms; the server validates every value.
+  Accounts are identified by user code; database ids are never shown.
+-->
+<main class="vd-content vd-users">
+
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <!-- ============================ Counts ============================ -->
+    <section class="vd-kpi-grid vd-kpi-grid-5" aria-label="Accounts by status" th:if="${overview != null}">
+        <a class="vd-card vd-kpi vd-kpi-link vd-tone-primary" th:href="@{/app/users}" data-kpi="total"
+           th:classappend="${!query.filtered()} ? 'is-selected'">
+            <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('users')}"></svg></span>
+            <div class="vd-kpi-body"><div class="vd-kpi-label">All accounts</div>
+                <div class="vd-kpi-value" th:data-vd-count="${overview.total}" th:text="${overview.total}">0</div>
+                <div class="vd-kpi-hint">Platform and community</div></div>
+        </a>
+        <a class="vd-card vd-kpi vd-kpi-link vd-tone-success" th:href="@{/app/users(status='ACTIVE')}" data-kpi="active"
+           th:classappend="${query.status != null and query.status.name() == 'ACTIVE'} ? 'is-selected'">
+            <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('check')}"></svg></span>
+            <div class="vd-kpi-body"><div class="vd-kpi-label">Active</div>
+                <div class="vd-kpi-value" th:text="${overview.byStatus.get(statuses[0])}">0</div>
+                <div class="vd-kpi-hint">Can sign in unless locked</div></div>
+        </a>
+        <a class="vd-card vd-kpi vd-kpi-link vd-tone-neutral" th:href="@{/app/users(status='INACTIVE')}" data-kpi="inactive"
+           th:classappend="${query.status != null and query.status.name() == 'INACTIVE'} ? 'is-selected'">
+            <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('minus')}"></svg></span>
+            <div class="vd-kpi-body"><div class="vd-kpi-label">Inactive</div>
+                <div class="vd-kpi-value" th:text="${overview.byStatus.get(statuses[1])}">0</div>
+                <div class="vd-kpi-hint">Deactivated</div></div>
+        </a>
+        <a class="vd-card vd-kpi vd-kpi-link vd-tone-warning" th:href="@{/app/users(status='SUSPENDED')}" data-kpi="suspended"
+           th:classappend="${query.status != null and query.status.name() == 'SUSPENDED'} ? 'is-selected'">
+            <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('alert')}"></svg></span>
+            <div class="vd-kpi-body"><div class="vd-kpi-label">Suspended</div>
+                <div class="vd-kpi-value" th:text="${overview.byStatus.get(statuses[2])}">0</div>
+                <div class="vd-kpi-hint">Blocked until reactivated</div></div>
+        </a>
+        <a class="vd-card vd-kpi vd-kpi-link vd-tone-danger" th:href="@{/app/users(lock='LOCKED')}" data-kpi="locked"
+           th:classappend="${query.lock.name() == 'LOCKED'} ? 'is-selected'">
+            <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon('lock')}"></svg></span>
+            <div class="vd-kpi-body"><div class="vd-kpi-label">Locked now</div>
+                <div class="vd-kpi-value" th:text="${overview.locked}">0</div>
+                <div class="vd-kpi-hint">Failed sign-ins or an administrator</div></div>
+        </a>
+    </section>
+    <section class="vd-card vd-card-pad" th:if="${overview == null}" aria-label="Overview" data-section="overview-error">
+        <div th:replace="~{fragments/states :: error}"></div>
+    </section>
+
+    <!-- ============================ Directory ============================ -->
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-users-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-users-title">Accounts</h2>
+            <span class="vd-card-meta" th:if="${rows != null}"
+                  th:text="${rows.totalElements} + (${rows.totalElements == 1} ? ' account' : ' accounts') + (${query.filtered()} ? ' match' : '')">0 accounts</span>
+            <a class="btn btn-primary btn-sm ms-auto" th:if="${canCreate}" th:href="@{/app/users/new}" data-action="create">
+                <svg th:replace="~{fragments/icons :: icon('user-plus')}"></svg> New account</a>
+        </div>
+
+        <form class="vd-filters" method="get" th:action="@{/app/users}" role="search"
+              aria-label="Search and filter accounts" data-vd-autosubmit>
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100"
+                       placeholder="Name or e-mail" th:value="${query.q}" data-vd-focus autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-type">Account type</label>
+                <select id="vd-type" name="type" class="form-select">
+                    <option value="">All account types</option>
+                    <option th:each="t : ${types}" th:value="${t.name()}" th:text="${uv.accountType(t)}"
+                            th:selected="${query.type == t}">Type</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-status">Status</label>
+                <select id="vd-status" name="status" class="form-select">
+                    <option value="">All statuses</option>
+                    <option th:each="s : ${statuses}" th:value="${s.name()}" th:text="${uv.status(s)}"
+                            th:selected="${query.status == s}">Status</option>
+                </select>
+            </div>
+            <div th:unless="${roles.isEmpty()}">
+                <label class="visually-hidden" for="vd-role">Role</label>
+                <select id="vd-role" name="role" class="form-select">
+                    <option value="">Any role</option>
+                    <option th:each="r : ${roles}" th:value="${r.code}" th:text="${r.name}" th:selected="${query.role == r.code}">Role</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-lock">Lock</label>
+                <select id="vd-lock" name="lock" class="form-select">
+                    <option value="ANY" th:selected="${query.lock.name() == 'ANY'}">Locked or not</option>
+                    <option value="LOCKED" th:selected="${query.lock.name() == 'LOCKED'}">Locked</option>
+                    <option value="UNLOCKED" th:selected="${query.lock.name() == 'UNLOCKED'}">Not locked</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'"
+                            th:selected="${query.size == n}">20 per page</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort}" th:if="${query.sort != 'created'}">
+            <input type="hidden" name="dir" th:value="${query.dir}" th:if="${query.dir != query.defaultDir(query.sort)}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary" data-loading-text="Searching">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/users}" th:if="${query.filtered()}"
+                   data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}">
+                <div th:replace="~{fragments/states :: error}"></div>
+            </th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty() and query.filtered()}">
+                <div th:replace="~{fragments/states :: empty('No accounts match these filters. Try a different search or clear the filters.')}"></div>
+            </th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty() and !query.filtered()}">
+                <div th:replace="~{fragments/states :: empty('No platform or community accounts exist yet.')}"></div>
+            </th:block>
+
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="visually-hidden">Platform and community accounts</caption>
+                    <thead>
+                    <tr>
+                        <th scope="col" th:aria-sort="${query.ariaSort('name')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('name')}}" th:classappend="${query.sort == 'name'} ? 'is-sorted'" th:data-dir="${query.sort == 'name'} ? ${query.dir} : null">Name</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('email')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('email')}}" th:classappend="${query.sort == 'email'} ? 'is-sorted'" th:data-dir="${query.sort == 'email'} ? ${query.dir} : null">E-mail</a></th>
+                        <th scope="col">Account type / roles</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('status')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('status')}}" th:classappend="${query.sort == 'status'} ? 'is-sorted'" th:data-dir="${query.sort == 'status'} ? ${query.dir} : null">Status</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('lastLogin')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('lastLogin')}}" th:classappend="${query.sort == 'lastLogin'} ? 'is-sorted'" th:data-dir="${query.sort == 'lastLogin'} ? ${query.dir} : null">Last sign-in</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('created')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('created')}}" th:classappend="${query.sort == 'created'} ? 'is-sorted'" th:data-dir="${query.sort == 'created'} ? ${query.dir} : null">Created</a></th>
+                        <th scope="col"><span class="visually-hidden">Actions</span></th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="r : ${rows.content}" th:data-user="${r.userCode}" class="vd-row-link"
+                        th:data-href="@{/app/users/{c}(c=${r.userCode})}">
+                        <td>
+                            <div class="vd-entity">
+                                <span class="vd-entity-mark" aria-hidden="true" th:text="${vh.initials(r.fullName)}">AR</span>
+                                <div class="vd-entity-text">
+                                    <a class="vd-cell-title vd-entity-link" th:href="@{/app/users/{c}(c=${r.userCode})}" th:text="${r.fullName}">Name</a>
+                                    <div class="vd-entity-meta"><span class="vd-code" th:text="${r.userCode}">USR</span></div>
+                                </div>
+                            </div>
+                        </td>
+                        <td class="text-break" th:text="${r.email}">mail</td>
+                        <td>
+                            <div th:text="${uv.accountType(r.accountType)}" data-field="account-type">Type</div>
+                            <div class="vd-cell-sub" th:text="${uv.scope(r.scope)} + (${r.roles.size() > 1} ? ' · +' + ${r.roles.size() - 1} + ' role(s): ' + ${#strings.listJoin(r.roles.subList(1, r.roles.size()), ', ')} : '')">Platform</div>
+                        </td>
+                        <td>
+                            <span class="vd-pill" th:classappend="'vd-tone-' + ${uv.tone(r.status)}" th:text="${uv.status(r.status)}" data-field="status">Active</span>
+                            <span class="vd-pill vd-tone-danger ms-1" th:if="${r.locked}" data-field="locked"
+                                  th:title="'Locked until ' + ${vh.dateTime(r.lockedUntil)}">Locked</span>
+                        </td>
+                        <td class="text-nowrap vd-cell-sub" th:text="${r.lastLoginAt != null ? vh.dateTime(r.lastLoginAt) : 'Never'}">Never</td>
+                        <td class="text-nowrap vd-cell-sub" th:text="${vh.date(r.createdAt)}">01 Jan 2026</td>
+                        <td class="text-end"><a class="btn btn-link btn-sm" th:href="@{/app/users/{c}(c=${r.userCode})}"
+                                                th:aria-label="'Open ' + ${r.fullName}">Open</a></td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <nav class="vd-pager" aria-label="Pages" th:if="${rows != null and rows.totalPages > 1}">
+            <span class="vd-card-meta" th:text="'Page ' + ${rows.number + 1} + ' of ' + ${rows.totalPages}">Page 1 of 1</span>
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item" th:classappend="${rows.first} ? 'disabled'">
+                    <a class="page-link" th:if="${!rows.first}" th:href="@{${query.pageUrl(rows.number - 1)}}" rel="prev">Previous</a>
+                    <span class="page-link" th:if="${rows.first}">Previous</span>
+                </li>
+                <li class="page-item" th:classappend="${rows.last} ? 'disabled'">
+                    <a class="page-link" th:if="${!rows.last}" th:href="@{${query.pageUrl(rows.number + 1)}}" rel="next">Next</a>
+                    <span class="page-link" th:if="${rows.last}">Next</span>
+                </li>
+            </ul>
+        </nav>
+        <nav class="vd-pager" aria-label="Pages" th:if="${rows != null and rows.totalPages <= 1 and rows.number > 0}">
+            <a class="btn btn-outline-secondary btn-sm" th:href="@{${query.pageUrl(0)}}">Back to first page</a>
+        </nav>
+    </section>
+</main>
+</body>
+</html>

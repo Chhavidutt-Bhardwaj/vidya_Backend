@@ -110,6 +110,11 @@ public class MasterDataSourceConfig {
         config.addDataSourceProperty("prepStmtCacheSize",        "250");
         config.addDataSourceProperty("prepStmtCacheSqlLimit",    "2048");
         config.addDataSourceProperty("useServerPrepStmts",       "true");
+        // Security: keep row values out of exception messages and logs. Otherwise the driver puts the
+        // inlined statement parameters and PostgreSQL's "Failing row contains (...)" detail into every
+        // error message (e.g. a platform_user insert, with its password hash), and Hibernate logs it.
+        // Constraint names and SQLState are still reported.
+        config.addDataSourceProperty("logServerErrorDetail",     "false");
 
         return new HikariDataSource(config);
     }

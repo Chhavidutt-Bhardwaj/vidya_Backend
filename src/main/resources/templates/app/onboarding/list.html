@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::main})}">
+<body>
+<!--
+  Onboarding overview and application list (/app/onboarding).
+  Data from com.vidya.web.app.onboarding.OnboardingWebController#list; every count is a database query.
+  Search, filters, sorting and paging are plain GET links and forms; the server validates every value.
+  Plan and payment columns/filters appear only for viewers with SUBSCRIPTION_READ / PAYMENT_READ.
+-->
+<main class="vd-content vd-onboarding">
+
+    <div th:replace="~{fragments/flash :: flash}"></div>
+
+    <!-- ============================ Stage cards ============================ -->
+    <section class="vd-kpi-grid vd-kpi-grid-5" aria-label="Applications by stage" th:unless="${kpis.isEmpty()}">
+        <a class="vd-card vd-kpi vd-kpi-link" th:each="k : ${kpis}"
+           th:classappend="'vd-tone-' + ${k.tone} + (${k.selected} ? ' is-selected' : '')"
+           th:aria-current="${k.selected} ? 'true' : null"
+           th:href="@{${k.href}}" th:data-kpi="${k.key}">
+            <span class="vd-kpi-icon"><svg th:replace="~{fragments/icons :: icon(${k.icon})}"></svg></span>
+            <div class="vd-kpi-body">
+                <div class="vd-kpi-label" th:text="${k.label}">Metric</div>
+                <div class="vd-kpi-value" th:data-vd-count="${k.value}" th:text="${#numbers.formatInteger(k.value, 1, 'COMMA')}">0</div>
+                <div class="vd-kpi-hint" th:if="${k.hint}" th:text="${k.hint}">Hint</div>
+            </div>
+        </a>
+    </section>
+    <section class="vd-card vd-card-pad" th:if="${overview == null}" aria-label="Overview" data-section="overview-error">
+        <div th:replace="~{fragments/states :: error}"></div>
+    </section>
+
+    <!-- ============================ Applications ============================ -->
+    <section class="vd-card vd-card-pad" aria-labelledby="vd-onb-title">
+        <div class="vd-card-head vd-card-head-row">
+            <h2 class="vd-card-title" id="vd-onb-title">Applications</h2>
+            <span class="vd-card-meta" th:if="${rows != null}"
+                  th:text="${rows.totalElements} + (${rows.totalElements == 1} ? ' application' : ' applications') + (${query.filtered()} ? ' match' : '')">0 applications</span>
+        </div>
+
+        <form class="vd-filters vd-onb-filters" method="get" th:action="@{/app/onboarding}" role="search"
+              aria-label="Search and filter applications" data-vd-autosubmit>
+            <div class="vd-filter-search vd-search">
+                <label class="visually-hidden" for="vd-q">Search</label>
+                <span class="vd-search-icon" aria-hidden="true"><svg th:replace="~{fragments/icons :: icon('search')}"></svg></span>
+                <input type="search" id="vd-q" name="q" class="form-control vd-search-input" maxlength="100"
+                       placeholder="School, school code, e-mail or application no." th:value="${query.q}" data-vd-focus autocomplete="off">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-stage">Stage</label>
+                <select id="vd-stage" name="stage" class="form-select">
+                    <option value="">All stages</option>
+                    <option th:each="s : ${stages}" th:value="${s.name()}" th:text="${s.label()}"
+                            th:selected="${query.stage == s}">Stage</option>
+                </select>
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-status">Workflow status</label>
+                <select id="vd-status" name="status" class="form-select">
+                    <option value="">All statuses</option>
+                    <option th:each="s : ${statuses}" th:value="${s.name()}" th:text="${vh.label(s)}"
+                            th:selected="${query.status == s}">Status</option>
+                </select>
+            </div>
+            <div th:if="${showPlans}">
+                <label class="visually-hidden" for="vd-plan">Plan</label>
+                <select id="vd-plan" name="plan" class="form-select">
+                    <option value="">All plans</option>
+                    <option th:each="p : ${planCodes}" th:value="${p}" th:text="${p}" th:selected="${query.plan == p}">Plan</option>
+                </select>
+            </div>
+            <div th:if="${showPayments}">
+                <label class="visually-hidden" for="vd-payment">Payment status</label>
+                <select id="vd-payment" name="payment" class="form-select">
+                    <option value="">Any payment</option>
+                    <option value="NONE" th:selected="${query.payment == 'NONE'}">No payment yet</option>
+                    <option th:each="p : ${paymentStatuses}" th:value="${p.name()}" th:text="'Latest: ' + ${vh.label(p)}"
+                            th:selected="${query.payment == p.name()}">Paid</option>
+                </select>
+            </div>
+            <div class="vd-onb-date">
+                <label class="form-label vd-filter-label" for="vd-from">Applied from</label>
+                <input type="date" id="vd-from" name="from" class="form-control" min="2000-01-01" max="2100-12-31"
+                       th:value="${query.from}">
+            </div>
+            <div class="vd-onb-date">
+                <label class="form-label vd-filter-label" for="vd-to">to</label>
+                <input type="date" id="vd-to" name="to" class="form-control" min="2000-01-01" max="2100-12-31"
+                       th:value="${query.to}">
+            </div>
+            <div>
+                <label class="visually-hidden" for="vd-size">Rows per page</label>
+                <select id="vd-size" name="size" class="form-select">
+                    <option th:each="n : ${pageSizes}" th:value="${n}" th:text="${n} + ' per page'"
+                            th:selected="${query.size == n}">20 per page</option>
+                </select>
+            </div>
+            <input type="hidden" name="sort" th:value="${query.sort}" th:if="${query.sort != 'applied'}">
+            <input type="hidden" name="dir" th:value="${query.dir}" th:if="${query.dir != query.defaultDir(query.sort)}">
+            <div class="vd-filter-actions">
+                <button type="submit" class="btn btn-primary" data-loading-text="Searching">Apply</button>
+                <a class="btn btn-outline-secondary" th:href="@{/app/onboarding}" th:if="${query.filtered()}"
+                   data-action="clear-filters">Clear filters</a>
+            </div>
+        </form>
+        <div class="vd-alert vd-alert-warning mt-2" role="status" th:if="${query.dateError != null}"
+             th:text="${query.dateError}" data-field="date-error">Date error</div>
+
+        <div class="vd-results" data-vd-results>
+            <th:block th:if="${rows == null}">
+                <div th:replace="~{fragments/states :: error}"></div>
+            </th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty() and query.filtered()}">
+                <div th:replace="~{fragments/states :: empty('No applications match these filters. Try a different search or clear the filters.')}"></div>
+            </th:block>
+            <th:block th:if="${rows != null and rows.content.isEmpty() and !query.filtered()}">
+                <div th:replace="~{fragments/states :: empty('No onboarding applications yet. Applications appear here when schools apply through the website, a partner or the onboarding API.')}"></div>
+            </th:block>
+
+            <div class="table-responsive" th:if="${rows != null and !rows.content.isEmpty()}">
+                <table class="table vd-table align-middle mb-0">
+                    <caption class="visually-hidden">Onboarding applications</caption>
+                    <thead>
+                    <tr>
+                        <th scope="col" th:aria-sort="${query.sort == 'code'} ? ${query.ariaSort('code')} : ${query.ariaSort('name')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('name')}}" th:classappend="${query.sort == 'name'} ? 'is-sorted'" th:data-dir="${query.sort == 'name'} ? ${query.dir} : null">School</a>
+                            <span class="vd-th-sep" aria-hidden="true">/</span>
+                            <a class="vd-sort" th:href="@{${query.sortUrl('code')}}" th:classappend="${query.sort == 'code'} ? 'is-sorted'" th:data-dir="${query.sort == 'code'} ? ${query.dir} : null">Application</a></th>
+                        <th scope="col">Contact</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('applied')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('applied')}}" th:classappend="${query.sort == 'applied'} ? 'is-sorted'" th:data-dir="${query.sort == 'applied'} ? ${query.dir} : null">Applied</a></th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('status')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('status')}}" th:classappend="${query.sort == 'status'} ? 'is-sorted'" th:data-dir="${query.sort == 'status'} ? ${query.dir} : null">Stage</a></th>
+                        <th scope="col" th:if="${showPlans}">Plan</th>
+                        <th scope="col" th:if="${showPayments}">Payment</th>
+                        <th scope="col" th:aria-sort="${query.ariaSort('updated')}">
+                            <a class="vd-sort" th:href="@{${query.sortUrl('updated')}}" th:classappend="${query.sort == 'updated'} ? 'is-sorted'" th:data-dir="${query.sort == 'updated'} ? ${query.dir} : null">Updated</a></th>
+                        <th scope="col">Next step</th>
+                    </tr>
+                    </thead>
+                    <tbody>
+                    <tr th:each="r : ${rows.content}" th:data-application="${r.onboardingCode}" class="vd-row-link"
+                        th:data-href="@{/app/onboarding/{code}(code=${r.onboardingCode})}">
+                        <td>
+                            <div class="vd-entity">
+                                <span class="vd-entity-mark" aria-hidden="true" th:text="${vh.initials(r.schoolName)}">BI</span>
+                                <div class="vd-entity-text">
+                                    <a class="vd-cell-title vd-entity-link" th:href="@{/app/onboarding/{code}(code=${r.onboardingCode})}"
+                                       th:text="${r.schoolName ?: r.onboardingCode}">School</a>
+                                    <div class="vd-entity-meta">
+                                        <span class="vd-code" th:text="${r.onboardingCode}">ONB</span>
+                                        <span class="vd-cell-sub" th:if="${r.schoolCode != null}" th:text="${r.schoolCode}">SCH</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            <div th:text="${r.contactName ?: '—'}">Contact</div>
+                            <div class="vd-cell-sub" th:text="${r.contactEmail ?: r.schoolEmail}">mail</div>
+                        </td>
+                        <td class="text-nowrap">
+                            <div th:text="${vh.date(r.startedAt)}">01 Jan 2026</div>
+                            <div class="vd-cell-sub" th:text="${vh.label(r.source)}">Website</div>
+                        </td>
+                        <td>
+                            <span class="vd-pill" th:classappend="'vd-tone-' + ${r.stage.tone()}" th:text="${r.stage.label()}">Stage</span>
+                            <div class="vd-cell-sub" th:text="${vh.label(r.status)}" data-field="status">Status</div>
+                        </td>
+                        <td th:if="${showPlans}">
+                            <th:block th:if="${r.plan != null}">
+                                <div th:text="${r.plan.planCode}">PLAN</div>
+                                <div class="vd-cell-sub" th:text="${vh.money(r.plan.finalAmount, r.plan.currency)} + ' · ' + ${vh.label(r.plan.billingCycle)}">INR</div>
+                            </th:block>
+                            <span class="text-muted" th:if="${r.plan == null}">—</span>
+                        </td>
+                        <td th:if="${showPayments}">
+                            <th:block th:if="${r.payment != null}">
+                                <span class="vd-pill" th:classappend="'vd-tone-' + ${ov.tone(r.payment.status)}" th:text="${vh.label(r.payment.status)}">Paid</span>
+                                <div class="vd-cell-sub" th:text="${ov.provider(r.payment.provider)} + (${r.payment.simulated} ? ' (simulated)' : '')">Manual</div>
+                            </th:block>
+                            <span class="text-muted" th:if="${r.payment == null}">None</span>
+                        </td>
+                        <td class="text-nowrap vd-cell-sub" th:text="${vh.date(r.updatedAt)}">01 Jan 2026</td>
+                        <td class="vd-cell-sub" th:text="${r.nextStep}">Next</td>
+                    </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+
+        <nav class="vd-pager" aria-label="Pages" th:if="${rows != null and rows.totalPages > 1}">
+            <span class="vd-card-meta" th:text="'Page ' + ${rows.number + 1} + ' of ' + ${rows.totalPages}">Page 1 of 1</span>
+            <ul class="pagination pagination-sm mb-0">
+                <li class="page-item" th:classappend="${rows.first} ? 'disabled'">
+                    <a class="page-link" th:if="${!rows.first}" th:href="@{${query.pageUrl(rows.number - 1)}}" rel="prev">Previous</a>
+                    <span class="page-link" th:if="${rows.first}">Previous</span>
+                </li>
+                <li class="page-item" th:classappend="${rows.last} ? 'disabled'">
+                    <a class="page-link" th:if="${!rows.last}" th:href="@{${query.pageUrl(rows.number + 1)}}" rel="next">Next</a>
+                    <span class="page-link" th:if="${rows.last}">Next</span>
+                </li>
+            </ul>
+        </nav>
+        <nav class="vd-pager" aria-label="Pages" th:if="${rows != null and rows.totalPages <= 1 and rows.number > 0}">
+            <a class="btn btn-outline-secondary btn-sm" th:href="@{${query.pageUrl(0)}}">Back to first page</a>
+        </nav>
+    </section>
+
+    <!-- ============================ Activity and status counts ============================ -->
+    <div class="row g-3" th:if="${overview != null}">
+        <section class="col-12 col-xl-7" aria-labelledby="vd-onb-recent">
+            <div class="vd-card vd-card-pad h-100">
+                <div class="vd-card-head"><h2 class="vd-card-title" id="vd-onb-recent">Recent activity</h2></div>
+                <th:block th:if="${overview.recent.isEmpty()}">
+                    <div th:replace="~{fragments/states :: empty('No onboarding activity has been recorded yet.')}"></div>
+                </th:block>
+                <ul class="vd-activity" th:unless="${overview.recent.isEmpty()}" data-section="recent-activity">
+                    <li th:each="a : ${overview.recent}">
+                        <span class="vd-activity-dot" aria-hidden="true"></span>
+                        <div class="vd-activity-body">
+                            <div><a class="vd-cell-title" th:href="@{/app/onboarding/{c}(c=${a.onboardingCode})}"
+                                    th:text="${a.schoolName ?: a.onboardingCode}">School</a>
+                                <span class="vd-cell-sub" th:text="'· ' + ${ov.actor(a.actorName, a.performerType)}">· System</span></div>
+                            <div class="vd-cell-sub">
+                                <span th:text="${ov.action(a.action)}">Action</span>
+                                <span th:if="${a.newStatus != null}" th:text="'→ ' + ${ov.status(a.newStatus)}">→ Status</span>
+                            </div>
+                        </div>
+                        <time class="vd-activity-time" th:datetime="${a.at}" th:text="${vh.dateTime(a.at)}">When</time>
+                    </li>
+                </ul>
+            </div>
+        </section>
+        <section class="col-12 col-xl-5" aria-labelledby="vd-onb-states">
+            <div class="vd-card vd-card-pad h-100">
+                <div class="vd-card-head vd-card-head-row">
+                    <h2 class="vd-card-title" id="vd-onb-states">By workflow status</h2>
+                    <span class="vd-card-meta" th:text="${overview.total} + ' in total'">0 in total</span>
+                </div>
+                <ul class="vd-stage-list vd-stage-list-sm" data-section="status-counts">
+                    <li th:each="s : ${statuses}" th:data-status="${s.name()}">
+                        <span class="vd-dot" th:classappend="'vd-tone-' + ${ov.tone(s)}" aria-hidden="true"></span>
+                        <a class="vd-stage-label" th:href="@{/app/onboarding(status=${s.name()})}" th:text="${vh.label(s)}">Status</a>
+                        <span class="vd-stage-count" th:text="${overview.byStatus.get(s)}">0</span>
+                    </li>
+                </ul>
+            </div>
+        </section>
+    </div>
+</main>
+</body>
+</html>

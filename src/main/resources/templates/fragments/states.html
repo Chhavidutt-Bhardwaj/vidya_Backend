@@ -1,0 +1,16 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!-- Empty state: ~{fragments/states :: empty('No schools yet.')} -->
+<div th:fragment="empty(text)" class="vd-state vd-state-empty" data-state="empty">
+    <span class="vd-state-icon"><svg th:replace="~{fragments/icons :: icon('compass')}"></svg></span>
+    <p class="mb-0" th:text="${text}">Nothing here yet.</p>
+</div>
+
+<!-- Error state: shows no technical details (they are in the server log). -->
+<div th:fragment="error" class="vd-state vd-state-error" role="alert" data-state="error">
+    <span class="vd-state-icon"><svg th:replace="~{fragments/icons :: icon('alert')}"></svg></span>
+    <p class="mb-0">This section could not be loaded. Please refresh the page in a moment.</p>
+</div>
+</body>
+</html>

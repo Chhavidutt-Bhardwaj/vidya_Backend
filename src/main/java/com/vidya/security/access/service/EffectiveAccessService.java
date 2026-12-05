@@ -26,6 +26,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -124,23 +127,107 @@ public class EffectiveAccessService {
 
     // ------------------------------------------------------------------------------------------
 
+    /**
+     * Explains the user's effective access: every role considered and, for each permission, its sources and
+     * outcome. Uses the same resolution as {@link #getAccess} (recorded while it runs), always fresh.
+     */
+    @Transactional(readOnly = true, transactionManager = "masterTransactionManager")
+    public AccessExplanation explain(PlatformUser user) {
+        Objects.requireNonNull(user, "user");
+        Trace trace = new Trace();
+        EffectiveAccess access = resolve(user, Instant.now(), trace);
+
+        Map<String, List<String>> rolesByPermission = new HashMap<>();
+        if (!access.superUser() && !trace.countedRoleIds.isEmpty()) {
+            for (Object[] row : permissionRepository.findActiveGrantPairs(trace.countedRoleIds)) {
+                rolesByPermission.computeIfAbsent((String) row[1], k -> new ArrayList<>()).add((String) row[0]);
+            }
+        }
+        List<AccessExplanation.Line> lines = new ArrayList<>();
+        for (AccessPermission p : trace.considered.values()) {
+            String code = p.getCode();
+            AccessExplanation.Outcome outcome;
+            if (access.permissions().contains(code)) {
+                outcome = AccessExplanation.Outcome.ALLOWED;
+            } else if (trace.denied.contains(code)) {
+                outcome = AccessExplanation.Outcome.DENIED;
+            } else if (trace.removedByScope.contains(code)) {
+                outcome = AccessExplanation.Outcome.REMOVED_SCOPE;
+            } else if (trace.removedByFeature.contains(code)) {
+                outcome = AccessExplanation.Outcome.REMOVED_FEATURE;
+            } else {
+                outcome = AccessExplanation.Outcome.INACTIVE;
+            }
+            lines.add(new AccessExplanation.Line(code, p.getName(), p.getModuleCode(),
+                    List.copyOf(rolesByPermission.getOrDefault(code, List.of())),
+                    access.superUser() && trace.fromRoles.contains(code), trace.granted.contains(code),
+                    trace.denied.contains(code), outcome));
+        }
+        lines.sort(java.util.Comparator.comparing(AccessExplanation.Line::module).thenComparing(AccessExplanation.Line::code));
+        return new AccessExplanation(access, List.copyOf(trace.roles), List.copyOf(lines));
+    }
+
     private EffectiveAccess resolve(PlatformUser user, Instant now) {
+        return resolve(user, now, null);
+    }
+
+    /** Records what {@link #resolve} decided, for {@link #explain}. */
+    private static final class Trace {
+        final List<AccessExplanation.RoleSource> roles = new ArrayList<>();
+        final Set<UUID> countedRoleIds = new java.util.LinkedHashSet<>();
+        final Map<String, AccessPermission> considered = new LinkedHashMap<>();
+        final Set<String> fromRoles = new HashSet<>();
+        final Set<String> granted = new HashSet<>();
+        final Set<String> denied = new HashSet<>();
+        final Set<String> removedByScope = new HashSet<>();
+        final Set<String> removedByFeature = new HashSet<>();
+
+        void role(AccessRole r, AccessExplanation.RoleVia via, String ignoredReason, Instant validUntil) {
+            roles.add(new AccessExplanation.RoleSource(r.getCode(), r.getName(), r.getScope(), via,
+                    r.isGrantsAllPermissions(), ignoredReason == null, ignoredReason, validUntil));
+            if (ignoredReason == null) {
+                countedRoleIds.add(r.getId());
+            }
+        }
+    }
+
+    private EffectiveAccess resolve(PlatformUser user, Instant now, Trace trace) {
         PlatformRole accountType = user.getPlatformRole();
         AccessScope scope = accountType != null ? accountType.getScope() : AccessScope.SCHOOL_PORTAL;
         UUID schoolId = user.getSchoolId();
 
         Map<UUID, AccessRole> roles = new LinkedHashMap<>();
         if (accountType != null) {
-            roleRepository.findGlobalByCode(accountType.name())
-                    .filter(AccessRole::isActive)
-                    .ifPresent(r -> roles.put(r.getId(), r));
+            Optional<AccessRole> typeRole = roleRepository.findGlobalByCode(accountType.name());
+            typeRole.filter(AccessRole::isActive).ifPresent(r -> roles.put(r.getId(), r));
+            if (trace != null) {
+                typeRole.ifPresent(r -> trace.role(r, AccessExplanation.RoleVia.ACCOUNT_TYPE,
+                        r.isActive() ? null : "The role is inactive", null));
+            }
         }
 
         for (UserRoleAssignment assignment : assignmentRepository.findByUserIdWithRole(user.getId())) {
             if (!assignment.isEffective(now)) {
+                if (trace != null && assignment.getRole() != null) {
+                    trace.role(assignment.getRole(), AccessExplanation.RoleVia.ASSIGNMENT,
+                            !assignment.getRole().isActive() ? "The role is inactive"
+                                    : "The assignment is not in effect (expired, not started or inactive)",
+                            assignment.getValidUntil());
+                }
                 continue;
             }
             AccessRole role = assignment.getRole();
+            String ignored = null;
+            if (!role.isGlobal() && !role.getSchoolId().equals(schoolId)) {
+                ignored = "The role belongs to another school";
+            } else if (assignment.getSchoolId() != null && !assignment.getSchoolId().equals(schoolId)) {
+                ignored = "The assignment is for another school";
+            } else if (!isScopeCompatible(scope, role.getScope())) {
+                ignored = "The role's scope does not fit this account";
+            }
+            if (trace != null) {
+                trace.role(role, AccessExplanation.RoleVia.ASSIGNMENT, ignored, assignment.getValidUntil());
+            }
             if (!role.isGlobal() && !role.getSchoolId().equals(schoolId)) {
                 log.warn("Ignoring role [{}] of school [{}] assigned to user [{}] of school [{}]",
                         role.getCode(), role.getSchoolId(), user.getId(), schoolId);
@@ -167,6 +254,10 @@ public class EffectiveAccessService {
                 : (roles.isEmpty() ? List.of() : permissionRepository.findActiveGrantedByRoles(roles.keySet()));
         for (AccessPermission p : rolePermissions) {
             granted.put(p.getCode(), p);
+            if (trace != null) {
+                trace.considered.put(p.getCode(), p);
+                trace.fromRoles.add(p.getCode());
+            }
         }
 
         Set<String> denied = new HashSet<>();
@@ -175,6 +266,10 @@ public class EffectiveAccessService {
                 continue;
             }
             AccessPermission p = override.getPermission();
+            if (trace != null) {
+                trace.considered.putIfAbsent(p.getCode(), p);
+                (override.getEffect() == UserPermissionOverride.Effect.DENY ? trace.denied : trace.granted).add(p.getCode());
+            }
             if (override.getEffect() == UserPermissionOverride.Effect.DENY) {
                 denied.add(p.getCode());
             } else if (p.isActive()) {
@@ -185,12 +280,23 @@ public class EffectiveAccessService {
 
         Set<String> enabledFeatures = Set.of();
         if (scope.isSchoolBound()) {
-            granted.values().removeIf(p -> p.getScope() == AccessPermission.PermissionScope.PLATFORM);
+            granted.values().removeIf(p -> {
+                boolean remove = p.getScope() == AccessPermission.PermissionScope.PLATFORM;
+                if (remove && trace != null) {
+                    trace.removedByScope.add(p.getCode());
+                }
+                return remove;
+            });
             enabledFeatures = schoolId != null ? entitlementService.getEnabledFeatureCodes(schoolId) : Set.of();
             if (featureGatingEnabled) {
                 Set<String> features = enabledFeatures;
-                granted.values().removeIf(p -> p.getFeatureCode() != null
-                        && !features.contains(p.getFeatureCode().toUpperCase()));
+                granted.values().removeIf(p -> {
+                    boolean remove = p.getFeatureCode() != null && !features.contains(p.getFeatureCode().toUpperCase());
+                    if (remove && trace != null) {
+                        trace.removedByFeature.add(p.getCode());
+                    }
+                    return remove;
+                });
             }
         }
 

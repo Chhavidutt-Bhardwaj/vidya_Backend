@@ -1,8 +1,5 @@
 package com.vidya.tenant.resolver;
 
-import com.vidya.common.exception.TenantAccessDeniedException;
-import com.vidya.common.exception.TenantNotFoundException;
-import com.vidya.common.exception.TenantSuspendedException;
 import com.vidya.security.entity.PlatformRole;
 import com.vidya.security.entity.PlatformUser;
 import com.vidya.security.service.TenantAuthorizationService;
@@ -31,6 +28,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -183,51 +181,93 @@ class TenantResolutionFilterTest {
         assertThat(TenantContext.getTenantCode()).isNull();
     }
 
-    @Test
-    @DisplayName("Unknown tenant throws TenantNotFoundException and clears context")
-    void unknownTenant_throwsTenantNotFoundException() {
-        when(tenantRegistryService.findByTenantCode("TNT-UNKNOWN")).thenReturn(Optional.empty());
+    // ---------------------------------------------------------------- refusals (answered, not thrown)
 
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/timetables");
-        request.addHeader(TenantResolutionFilter.TENANT_HEADER, "TNT-UNKNOWN");
+    private MockHttpServletResponse run(String path, String tenantCode) throws Exception {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", path);
+        request.setRequestURI(path);
+        request.addHeader(TenantResolutionFilter.TENANT_HEADER, tenantCode);
         MockHttpServletResponse response = new MockHttpServletResponse();
+        filter.doFilterInternal(request, response, filterChain);
+        return response;
+    }
 
-        assertThatThrownBy(() -> filter.doFilterInternal(request, response, filterChain))
-                .isInstanceOf(TenantNotFoundException.class);
+    private void registered(String code, String status) {
+        TenantRegistration reg = new TenantRegistration(UUID.randomUUID(), code, UUID.randomUUID(), status,
+                "HOST", 5432, "db_x", "u", "secret-db-password");
+        when(tenantRegistryService.findByTenantCode(code)).thenReturn(Optional.of(reg));
+    }
 
+    /** JSON refusal: status, code, fixed message; never the tenant code, DB details or an exception; chain never runs. */
+    private void assertJsonRefusal(MockHttpServletResponse response, int status, String code, String tenantCode)
+            throws Exception {
+        assertThat(response.getStatus()).isEqualTo(status);
+        assertThat(response.getContentType()).startsWith("application/json");
+        String body = response.getContentAsString();
+        assertThat(body).contains("\"success\":false").contains("\"code\":\"" + code + "\"")
+                .doesNotContain(tenantCode).doesNotContain("secret-db-password").doesNotContain("Exception");
+        verify(filterChain, never()).doFilter(any(), any());
         assertThat(TenantContext.getTenantCode()).isNull();
     }
 
     @Test
-    @DisplayName("Suspended tenant throws TenantSuspendedException and clears context")
-    void suspendedTenant_throwsTenantSuspendedException() {
-        TenantRegistration reg = new TenantRegistration(UUID.randomUUID(), "TNT-SUSPENDED", UUID.randomUUID(), "SUSPENDED", "HOST", 5432, "db_s", "u", "p");
-        when(tenantRegistryService.findByTenantCode("TNT-SUSPENDED")).thenReturn(Optional.of(reg));
+    @DisplayName("Unknown tenant: 404 TENANT_NOT_FOUND JSON, chain not invoked, context cleared")
+    void unknownTenant_returns404Json() throws Exception {
+        when(tenantRegistryService.findByTenantCode("TNT-UNKNOWN")).thenReturn(Optional.empty());
+        assertJsonRefusal(run("/api/v1/timetables", "TNT-UNKNOWN"), 404, "TENANT_NOT_FOUND", "TNT-UNKNOWN");
+    }
 
+    @Test
+    @DisplayName("Suspended tenant: 403 TENANT_SUSPENDED JSON, chain not invoked, context cleared")
+    void suspendedTenant_returns403Json() throws Exception {
+        registered("TNT-SUSPENDED", "SUSPENDED");
+        assertJsonRefusal(run("/api/v1/timetables", "TNT-SUSPENDED"), 403, "TENANT_SUSPENDED", "TNT-SUSPENDED");
+    }
+
+    @Test
+    @DisplayName("Deactivated and archived tenants: 403 TENANT_ACCESS_DENIED JSON, chain not invoked")
+    void deactivatedAndArchivedTenants_return403Json() throws Exception {
+        registered("TNT-DEACT", "DEACTIVATED");
+        assertJsonRefusal(run("/api/v1/timetables", "TNT-DEACT"), 403, "TENANT_ACCESS_DENIED", "TNT-DEACT");
+        registered("TNT-ARCH", "ARCHIVED");
+        assertJsonRefusal(run("/api/v1/timetables", "TNT-ARCH"), 403, "TENANT_ACCESS_DENIED", "TNT-ARCH");
+    }
+
+    @Test
+    @DisplayName("User not authorized for tenant: 403 TENANT_ACCESS_DENIED JSON, chain not invoked")
+    void unauthorizedTenant_returns403Json() throws Exception {
+        registered("TNT-B", "ACTIVE");
+        when(tenantAuthorizationService.canAccessTenant(userId, "TNT-B")).thenReturn(false);
+        assertJsonRefusal(run("/api/v1/timetables", "TNT-B"), 403, "TENANT_ACCESS_DENIED", "TNT-B");
+    }
+
+    @Test
+    @DisplayName("Web page of a suspended tenant: sendError(403) for the HTML error page, no JSON body, chain not invoked")
+    void suspendedTenant_webPage_usesHtmlErrorPage() throws Exception {
+        registered("TNT-SUSPENDED", "SUSPENDED");
+        MockHttpServletResponse response = run("/app/schools", "TNT-SUSPENDED");
+        assertThat(response.getStatus()).isEqualTo(403);
+        assertThat(response.isCommitted()).isTrue(); // sendError: the container renders templates/error/403.html
+        assertThat(response.getContentAsString()).isEmpty();
+        verify(filterChain, never()).doFilter(any(), any());
+    }
+
+    @Test
+    @DisplayName("If writing the refusal fails, the request still never reaches the chain (fails closed)")
+    void refusalWriteFailure_failsClosed() throws Exception {
+        registered("TNT-SUSPENDED", "SUSPENDED");
         MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/timetables");
         request.addHeader(TenantResolutionFilter.TENANT_HEADER, "TNT-SUSPENDED");
-        MockHttpServletResponse response = new MockHttpServletResponse();
+        MockHttpServletResponse response = new MockHttpServletResponse() {
+            @Override
+            public java.io.PrintWriter getWriter() throws java.io.UnsupportedEncodingException {
+                throw new java.io.UnsupportedEncodingException("broken client connection");
+            }
+        };
 
         assertThatThrownBy(() -> filter.doFilterInternal(request, response, filterChain))
-                .isInstanceOf(TenantSuspendedException.class);
-
-        assertThat(TenantContext.getTenantCode()).isNull();
-    }
-
-    @Test
-    @DisplayName("User not authorized for tenant throws TenantAccessDeniedException (403)")
-    void unauthorizedTenant_throwsTenantAccessDeniedException() {
-        TenantRegistration reg = new TenantRegistration(UUID.randomUUID(), "TNT-B", UUID.randomUUID(), "ACTIVE", "HOST", 5432, "db_b", "u", "p");
-        when(tenantRegistryService.findByTenantCode("TNT-B")).thenReturn(Optional.of(reg));
-        when(tenantAuthorizationService.canAccessTenant(userId, "TNT-B")).thenReturn(false);
-
-        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/timetables");
-        request.addHeader(TenantResolutionFilter.TENANT_HEADER, "TNT-B");
-        MockHttpServletResponse response = new MockHttpServletResponse();
-
-        assertThatThrownBy(() -> filter.doFilterInternal(request, response, filterChain))
-                .isInstanceOf(TenantAccessDeniedException.class);
-
+                .isInstanceOf(java.io.IOException.class);
+        verify(filterChain, never()).doFilter(any(), any());
         assertThat(TenantContext.getTenantCode()).isNull();
     }
 }
